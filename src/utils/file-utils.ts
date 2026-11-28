@@ -13,7 +13,7 @@ const SPACE_REGEX = /^\s*$/
 
 export class FileUtils {
   static async downloadFile(url: string, destination: string): Promise<void> {
-    console.log(`Downloading file from ${url} to ${destination}`);
+    Utils.log(`Downloading file from ${url} to ${destination}`);
     const { body } = await fetch(url)
 
     const dirname = path.dirname(destination);
@@ -25,7 +25,7 @@ export class FileUtils {
     // Different type definitions here for readable stream (NodeJS vs DOM). Small hack to fix that
     await finished(Readable.fromWeb(body as never).pipe(ws));
 
-    console.log(`Finished downloading to ${destination}`);
+    Utils.log(`Finished downloading to ${destination}`);
   }
 
   static async addToShellRc(line: string): Promise<void> {
@@ -57,7 +57,7 @@ export class FileUtils {
     const formattedLines = '\n' + lines.join('\n') + '\n';
     const shellRc = Utils.getPrimaryShellRc();
 
-    console.log(`Adding to ${path.basename(shellRc)}:
+    Utils.log(`Adding to ${path.basename(shellRc)}:
 ${lines.join('\n')}`)
 
     await fs.appendFile(shellRc, formattedLines)
@@ -81,7 +81,7 @@ ${lines.join('\n')}`)
     }
 
     const shellRc = Utils.getPrimaryShellRc();
-    console.log(`Saving path: ${value} to ${shellRc}`);
+    Utils.log(`Saving path: ${value} to ${shellRc}`);
 
     await fs.appendFile(shellRc, `\n${declaration}`, { encoding: 'utf8' });
 
@@ -135,7 +135,7 @@ ${lines.join('\n')}`)
     }
 
     await fs.writeFile(filePath, lines.join('\n'));
-    console.log(`Removed line: ${search} from ${filePath}`)
+    Utils.log(`Removed line: ${search} from ${filePath}`)
   }
 
   static async removeLineFromShellRc(search: RegExp | string): Promise<void> {

@@ -10,6 +10,7 @@ export * from './plan/plan-types.js'
 export * from './plugin/plugin.js'
 export * from './pty/background-pty.js';
 export * from './pty/index.js'
+export * from './pty/running-commands.js';
 export * from './pty/seqeuntial-pty.js';
 export * from './resource/parameter-paths.js';
 export { ParameterEquals } from './resource/parsed-parameter-setting.js';
@@ -21,7 +22,6 @@ export * from './utils/file-utils.js'
 export * from './utils/functions.js'
 export * from './utils/schema-utils.js'
 export * from './utils/index.js'
-export * from './utils/command-output.js'
 export * from './utils/verbosity-level.js'
 export * from 'zod/v4';
 export * from './utils/shell-escape.js'

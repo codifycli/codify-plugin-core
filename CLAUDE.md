@@ -83,11 +83,17 @@ documentation and validate schemas.
   handling
 - `getPty()`: Access current PTY from async local storage context
 - All shell execution goes through this abstraction for consistent output handling and root privilege escalation
-- Command output goes through `CommandOutput.write()` (`src/utils/command-output.ts`). When the CLI sets
-  `CODIFY_FORWARD_COMMAND_OUTPUT=1`, all of it is sent as `command_output` IPC messages (`{ data }`, no reply) and the CLI
-  decides what to show (verbose mode, or a resource apply that is taking a while). Otherwise (older CLIs) it is written
-  to stdout only when `VerbosityLevel > 0`. Plugins that run commands themselves should use it too. `console.log`
-  lines (ex: `Running command: ...`) stay on stdout and are always shown.
+- **Output rule**: plugin stdout is command output. `SequentialPty`/`BackgroundPty` write all of it there, and the CLI
+  hides it unless the apply is verbose or a resource is taking a while. Messages the user must always see go to stderr
+  through `Utils.log()` (a plain `console.log` is hidden by default). `VerbosityLevel` no longer affects output.
+- **`RunningCommands`** (`src/pty/running-commands.ts`): each command tells the CLI when it starts and finishes
+  (`command_started { id, command, cwd, acceptsInput, canStop }` / `command_finished { id, exitCode }`, IPC, no reply).
+  The CLI prints `Running command: ...` from it and names the command of a slow resource. The CLI can send
+  `commandInput { id, data }` (the user typed into the command) and `commandStop { id }` (Ctrl+C, then SIGHUP and
+  SIGKILL, `stopPtyCommand`). Plugins that run commands themselves should register them too. Output and events use
+  different pipes: never rely on their order. A command killed by a signal exits with 128 + n (error).
+- These messages are defined here, not in `@codifycli/schemas` yet. Plugins using them need a CLI that understands
+  them: set `minSupportedCliVersion`.
 
 **IPC Communication** (`src/messages/`):
 

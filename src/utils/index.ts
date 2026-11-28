@@ -55,6 +55,14 @@ export type PkgMgrOptionsMap = {
 };
 
 export const Utils = {
+  /**
+   * Status messages for the user (ex: "Installed formula: git"), always shown by the CLI. They go to stderr: stdout is
+   * command output, which the CLI only shows in verbose mode or for a resource apply that is taking a while.
+   */
+  log(message: string): void {
+    process.stderr.write(message.endsWith('\n') ? message : message + '\n');
+  },
+
   getUser(): string {
     return os.userInfo().username;
   },

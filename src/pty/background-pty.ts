@@ -7,7 +7,7 @@ import stripAnsi from 'strip-ansi';
 
 import { debugLog } from '../utils/debug.js';
 import { Shell, Utils } from '../utils/index.js';
-import { CommandOutput } from '../utils/command-output.js';
+import { RunningCommands } from './running-commands.js';
 import { IPty, SpawnError, SpawnOptions, SpawnResult } from './index.js';
 import { PromiseQueue } from './promise-queue.js';
 
@@ -65,6 +65,8 @@ export class BackgroundPty implements IPty {
       })
     })
 
+    let commandId: string | undefined;
+
     return new Promise<SpawnResult>((resolve) => {
       const cat = cp.spawn('cat', [`/tmp/${cid}`])
 
@@ -82,13 +84,18 @@ export class BackgroundPty implements IPty {
             strippedData = strippedData.slice(0, -1);
           }
 
+          if (commandId) {
+            RunningCommands.finished(commandId, Number.parseInt(exit ?? 1, 10));
+          }
+
           resolve(<SpawnResult>{
             status: Number.parseInt(exit ?? 1, 10) === 0 ? 'success' : 'error',
             exitCode: Number.parseInt(exit ?? 1, 10),
             data: strippedData,
           });
         } else {
-          CommandOutput.write(data);
+          // All command output goes to stdout. The CLI decides what to show (verbose mode)
+          process.stdout.write(data);
         }
       })
 
@@ -109,7 +116,8 @@ export class BackgroundPty implements IPty {
           }
         });
 
-        console.log(`Running command: ${cmd}${options?.cwd ? ` (cwd: ${options.cwd})` : ''}`)
+        // Runs in the background without a stdin, so it can't be typed into or stopped on its own
+        commandId = RunningCommands.started(cmd, { cwd: options?.cwd });
         this.basePty.write(`${command}\r`);
 
       }));
