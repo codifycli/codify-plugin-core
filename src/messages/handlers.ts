@@ -30,6 +30,21 @@ import addFormats from 'ajv-formats';
 import { ApplyValidationError } from '../common/errors.js';
 import { SudoError } from '../errors.js';
 import { Plugin } from '../plugin/plugin.js';
+import { COMMAND_INPUT_MESSAGE_CMD, COMMAND_STOP_MESSAGE_CMD, RunningCommands } from '../pty/running-commands.js';
+
+const CommandInputRequestDataSchema = {
+  type: 'object',
+  properties: { id: { type: 'string' }, data: { type: 'string' } },
+  required: ['id', 'data'],
+  additionalProperties: false,
+};
+
+const CommandStopRequestDataSchema = {
+  type: 'object',
+  properties: { id: { type: 'string' } },
+  required: ['id'],
+  additionalProperties: false,
+};
 
 const SupportedRequests: Record<string, { handler: (plugin: Plugin, data: any) => Promise<unknown>; requestValidator: SchemaObject; responseValidator: SchemaObject }> = {
   'initialize': {
@@ -53,6 +68,23 @@ const SupportedRequests: Record<string, { handler: (plugin: Plugin, data: any) =
       return null;
     },
     requestValidator: SetVerbosityRequestDataSchema,
+    responseValidator: EmptyResponseDataSchema,
+  },
+  // Keystrokes the user types into a running command from the CLI
+  [COMMAND_INPUT_MESSAGE_CMD]: {
+    async handler(_plugin: Plugin, data: { data: string, id: string }) {
+      RunningCommands.write(data.id, data.data);
+      return null;
+    },
+    requestValidator: CommandInputRequestDataSchema,
+    responseValidator: EmptyResponseDataSchema,
+  },
+  [COMMAND_STOP_MESSAGE_CMD]: {
+    async handler(_plugin: Plugin, data: { id: string }) {
+      RunningCommands.stop(data.id);
+      return null;
+    },
+    requestValidator: CommandStopRequestDataSchema,
     responseValidator: EmptyResponseDataSchema,
   },
   'match': {

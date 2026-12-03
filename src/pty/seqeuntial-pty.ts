@@ -11,8 +11,8 @@ import { EventEmitter } from 'node:events';
 import stripAnsi from 'strip-ansi';
 
 import { Shell, Utils } from '../utils/index.js';
-import { VerbosityLevel } from '../utils/verbosity-level.js';
 import { IPty, SpawnError, SpawnOptions, SpawnResult, SpawnStatus } from './index.js';
+import { RunningCommands, stopPtyCommand } from './running-commands.js';
 
 EventEmitter.defaultMaxListeners = 1000;
 
@@ -65,9 +65,8 @@ export class SequentialPty implements IPty {
       return this.externalSpawn(cmd, options);
     }
 
-    const cmdLine = `Running command: ${Array.isArray(cmd) ? cmd.join('\\\n') : cmd}` + (options?.cwd ? `(${options?.cwd})` : '');
-    console.log(cmdLine);
-    this.appendLog(cmdLine);
+    // The CLI prints `Running command: ...` when it is told that the command started (RunningCommands)
+    this.appendLog(`Running command: ${cmd}` + (options?.cwd ? `(${options?.cwd})` : ''));
 
     return new Promise((resolve) => {
       const output: string[] = [];
@@ -108,10 +107,15 @@ export class SequentialPty implements IPty {
         env
       });
 
+      let exited = false;
+      const commandId = RunningCommands.started(cmd, { cwd: options?.cwd }, {
+        stop: () => stopPtyCommand(mPty, () => exited),
+        write: (data) => mPty.write(data),
+      });
+
+      // All command output goes to stdout. The CLI decides what to show (verbose mode, slow resources)
       mPty.onData((data) => {
-        if (VerbosityLevel.get() > 0) {
-          process.stdout.write(data);
-        }
+        process.stdout.write(data);
 
         output.push(data.toString());
         this.appendLog(data.toString());
@@ -125,8 +129,12 @@ export class SequentialPty implements IPty {
       // Listen to resize events for the terminal window;
       process.stdout.on('resize', resizeListener);
 
-      mPty.onExit((result) => {
+      mPty.onExit((exit) => {
+        exited = true;
         process.stdout.off('resize', resizeListener);
+        // node-pty reports exitCode 0 for a command killed by a signal (ex: stopped by the user): use the shell's 128 + n
+        const result = { exitCode: exit.signal ? 128 + exit.signal : exit.exitCode };
+        RunningCommands.finished(commandId, result.exitCode);
 
         const raw = stripAnsi(output.join('')).replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
         
