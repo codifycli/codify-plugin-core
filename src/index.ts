@@ -1,9 +1,11 @@
 import { MessageHandler } from './messages/handlers.js';
+import { sendStdoutOverIpc } from './messages/stdout-over-ipc.js';
 import { Plugin } from './plugin/plugin.js';
 
 export * from './common/apply-notes.js'
 export * from './errors.js'
 export * from './messages/sender.js'
+export { OUTPUT_MESSAGE_CMD } from './messages/stdout-over-ipc.js'
 export * from './plan/change-set.js'
 export * from './plan/plan.js'
 export * from './plan/plan-types.js'
@@ -27,6 +29,9 @@ export * from 'zod/v4';
 export * from './utils/shell-escape.js'
 
 export async function runPlugin(plugin: Plugin) {
+  // Command output goes to the CLI in order with the other messages
+  sendStdoutOverIpc();
+
   const messageHandler = new MessageHandler(plugin);
   process.on('message', (message) => messageHandler.onMessage(message))
 

@@ -28,26 +28,11 @@ const validateSudoRequestResponse = ajv.compile(CommandRequestResponseDataSchema
  * without a tty (or even a stdin) attached so interactive commands will not work.
  */
 export class SequentialPty implements IPty {
-  private logBuffer: string[] = [];
-  private static readonly MAX_LOG_LINES = 30;
-
-  getLogs(): string[] {
-    return [...this.logBuffer];
-  }
-
-  private appendLog(data: string): void {
-    const lines = data.split('\n');
-    this.logBuffer.push(...lines);
-    if (this.logBuffer.length > SequentialPty.MAX_LOG_LINES) {
-      this.logBuffer = this.logBuffer.slice(-SequentialPty.MAX_LOG_LINES);
-    }
-  }
-
   async spawn(cmd: string | string[], options?: SpawnOptions): Promise<SpawnResult> {
     const spawnResult = await this.spawnSafe(cmd, options);
 
     if (spawnResult.status !== 'success') {
-      throw new SpawnError(Array.isArray(cmd) ? cmd.join('\n') : cmd, spawnResult.exitCode, spawnResult.data, this.logBuffer);
+      throw new SpawnError(Array.isArray(cmd) ? cmd.join('\n') : cmd, spawnResult.exitCode, spawnResult.data);
     }
 
     return spawnResult;
@@ -64,9 +49,6 @@ export class SequentialPty implements IPty {
     if (options?.stdin || options?.requiresRoot || options?.requiresSudoAskpass) {
       return this.externalSpawn(cmd, options);
     }
-
-    // The CLI prints `Running command: ...` when it is told that the command started (RunningCommands)
-    this.appendLog(`Running command: ${cmd}` + (options?.cwd ? `(${options?.cwd})` : ''));
 
     return new Promise((resolve) => {
       const output: string[] = [];
@@ -118,7 +100,6 @@ export class SequentialPty implements IPty {
         process.stdout.write(data);
 
         output.push(data.toString());
-        this.appendLog(data.toString());
       })
 
       const resizeListener = () => {
