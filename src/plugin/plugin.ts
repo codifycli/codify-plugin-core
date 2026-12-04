@@ -277,10 +277,8 @@ export class Plugin {
       throw new Error('Malformed plan with resource that cannot be found');
     }
 
-    let applyLogs: string[] = [];
     await ptyLocalStorage.run(new SequentialPty(), async () => {
       await resource.apply(plan);
-      applyLogs = getPty().getLogs();
     });
 
     // Validate using desired/desired. If the apply was successful, no changes should be reported back.
@@ -299,7 +297,7 @@ export class Plugin {
     })
 
     if (validationPlan.requiresChanges()) {
-      throw new ApplyValidationError(validationPlan, applyLogs);
+      throw new ApplyValidationError(validationPlan);
     }
   }
 

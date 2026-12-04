@@ -11,7 +11,6 @@ import { EventEmitter } from 'node:events';
 import stripAnsi from 'strip-ansi';
 
 import { Shell, Utils } from '../utils/index.js';
-import { CommandLog } from './command-log.js';
 import { IPty, SpawnError, SpawnOptions, SpawnResult, SpawnStatus } from './index.js';
 import { RunningCommands, stopPtyCommand } from './running-commands.js';
 
@@ -29,18 +28,11 @@ const validateSudoRequestResponse = ajv.compile(CommandRequestResponseDataSchema
  * without a tty (or even a stdin) attached so interactive commands will not work.
  */
 export class SequentialPty implements IPty {
-  private static readonly MAX_LOG_LINES = 30;
-  private readonly log = new CommandLog(SequentialPty.MAX_LOG_LINES);
-
-  getLogs(): string[] {
-    return this.log.getLines();
-  }
-
   async spawn(cmd: string | string[], options?: SpawnOptions): Promise<SpawnResult> {
     const spawnResult = await this.spawnSafe(cmd, options);
 
     if (spawnResult.status !== 'success') {
-      throw new SpawnError(Array.isArray(cmd) ? cmd.join('\n') : cmd, spawnResult.exitCode, spawnResult.data, this.log.getLines());
+      throw new SpawnError(Array.isArray(cmd) ? cmd.join('\n') : cmd, spawnResult.exitCode, spawnResult.data);
     }
 
     return spawnResult;
@@ -57,9 +49,6 @@ export class SequentialPty implements IPty {
     if (options?.stdin || options?.requiresRoot || options?.requiresSudoAskpass) {
       return this.externalSpawn(cmd, options);
     }
-
-    // The CLI prints `Running command: ...` when it is told that the command started (RunningCommands)
-    this.log.appendLine(`Running command: ${cmd}` + (options?.cwd ? ` (${options?.cwd})` : ''));
 
     return new Promise((resolve) => {
       const output: string[] = [];
@@ -111,7 +100,6 @@ export class SequentialPty implements IPty {
         process.stdout.write(data);
 
         output.push(data.toString());
-        this.log.append(data.toString());
       })
 
       const resizeListener = () => {
