@@ -86,6 +86,9 @@ documentation and validate schemas.
 - **Output rule**: plugin stdout is command output. `SequentialPty`/`BackgroundPty` write all of it there, and the CLI
   hides it unless the apply is verbose or a resource is taking a while. Messages the user must always see go to stderr
   through `Utils.log()` (a plain `console.log` is hidden by default). `VerbosityLevel` no longer affects output.
+- **Apply logs** (`src/pty/command-log.ts`): `SequentialPty` keeps the last 30 lines of its commands as a terminal
+  would show them (redrawn lines keep their final state, spinner frames are dropped, blank lines collapsed). Sent with
+  apply validation errors (`getLogs()`) and in `SpawnError`'s `Last logs`.
 - **`RunningCommands`** (`src/pty/running-commands.ts`): each command tells the CLI when it starts and finishes
   (`command_started { id, command, cwd, acceptsInput, canStop }` / `command_finished { id, exitCode }`, IPC, no reply).
   The CLI prints `Running command: ...` from it and names the command of a slow resource. The CLI can send
