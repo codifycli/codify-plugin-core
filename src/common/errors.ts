@@ -4,15 +4,13 @@ export class ApplyValidationError extends Error {
   resourceType: string;
   resourceName?: string;
   plan: Plan<any>;
-  logs: string[];
 
-  constructor(plan: Plan<any>, logs: string[] = []) {
+  constructor(plan: Plan<any>) {
     super(`Failed to apply changes to resource: "${plan.resourceId}". Additional changes are needed to complete apply.\nChanges remaining:\n${ApplyValidationError.prettyPrintPlan(plan)}`);
 
     this.resourceType = plan.coreParameters.type;
     this.resourceName = plan.coreParameters.name;
     this.plan = plan;
-    this.logs = logs;
   }
 
   private static prettyPrintPlan(plan: Plan<any>): string {

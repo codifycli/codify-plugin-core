@@ -86,13 +86,18 @@ documentation and validate schemas.
 - **Output rule**: plugin stdout is command output. `SequentialPty`/`BackgroundPty` write all of it there, and the CLI
   hides it unless the apply is verbose or a resource is taking a while. Messages the user must always see go to stderr
   through `Utils.log()` (a plain `console.log` is hidden by default). `VerbosityLevel` no longer affects output.
+- **stdout goes over IPC** (`src/messages/stdout-over-ipc.ts`, installed by `runPlugin()`): every
+  `process.stdout.write` is sent to the CLI as an `output { data }` message (`OUTPUT_MESSAGE_CMD`) on the same channel
+  as the other messages, so output, command events and responses arrive in the order they were sent. Byte chunks are
+  decoded with a `StringDecoder` (characters split between chunks are kept). Falls back to the real stdout when there
+  is no IPC channel. The CLI keeps the logs of each resource (shown when it fails); `SpawnError` still includes the
+  whole `Output:` of the failed command.
 - **`RunningCommands`** (`src/pty/running-commands.ts`): each command tells the CLI when it starts and finishes
   (`command_started { id, command, cwd, acceptsInput, canStop }` / `command_finished { id, exitCode }`, IPC, no reply).
   The CLI prints `Running command: ...` from it and names the command of a slow resource. The CLI can send
   `commandInput { id, data }` (the user typed into the command) and `commandStop { id }` (Ctrl+C, then SIGHUP and
-  SIGKILL, `stopPtyCommand`). Plugins that run commands themselves should register them too. Output and events use
-  different pipes: never rely on their order. A command killed by a signal exits with 128 + n (error).
-- These messages are defined here, not in `@codifycli/schemas` yet. Plugins using them need a CLI that understands
+  SIGKILL, `stopPtyCommand`). Plugins that run commands themselves should register them too. A command killed by a signal exits with 128 + n (error).
+- These messages (and `output`) are defined here, not in `@codifycli/schemas` yet. Plugins using them need a CLI that understands
   them: set `minSupportedCliVersion`.
 
 **IPC Communication** (`src/messages/`):

@@ -213,7 +213,7 @@ export class MessageHandler {
       errorPayload = {
         errorType: 'apply_validation',
         message: e.message,
-        data: { plan: e.plan.toResponse(), logs: e.logs },
+        data: { plan: e.plan.toResponse() },
       };
     } else {
       const isDebug = process.env.DEBUG?.includes('*') ?? false;
