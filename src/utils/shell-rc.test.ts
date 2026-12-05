@@ -2,7 +2,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { Utils } from './index.js';
+import { Shell, shellFromPath, Utils } from './index.js';
 
 describe('getShellRcFiles / spawn-flag agreement', () => {
   const homeDir = os.homedir();
@@ -51,5 +51,55 @@ describe('getShellRcFiles / spawn-flag agreement', () => {
     process.env.SHELL = '/bin/zsh';
 
     expect(Utils.getPrimaryShellRc()).toBe(path.join(homeDir, '.zshrc'));
+  });
+});
+
+describe('shell detection', () => {
+  const homeDir = os.homedir();
+  const originalShell = process.env.SHELL;
+
+  afterEach(() => {
+    if (originalShell === undefined) {
+      delete process.env.SHELL;
+    } else {
+      process.env.SHELL = originalShell;
+    }
+  });
+
+  it.each([
+    ['/bin/zsh', Shell.ZSH],
+    ['/bin/bash', Shell.BASH],
+    ['/opt/homebrew/bin/bash', Shell.BASH],
+    ['/bin/sh', Shell.SH],
+    ['/bin/dash', Shell.SH],
+    ['/opt/homebrew/bin/fish', Shell.FISH],
+    ['/usr/bin/fish', Shell.FISH],
+    ['/bin/csh', Shell.CSH],
+    ['/bin/tcsh', Shell.CSH],
+    ['/bin/ksh', Shell.KSH],
+    ['-zsh', Shell.ZSH],
+    ['/usr/local/bin/nu', undefined],
+    ['', undefined],
+  ])('reads %s as %s', (shellPath, expected) => {
+    expect(shellFromPath(shellPath)).toBe(expected);
+  });
+
+  it('uses config.fish for fish, not .profile', () => {
+    process.env.SHELL = '/opt/homebrew/bin/fish';
+    expect(Utils.getShell()).toBe(Shell.FISH);
+    expect(Utils.getPrimaryShellRc()).toBe(path.join(homeDir, '.config/fish/config.fish'));
+  });
+
+  it('uses .cshrc for tcsh and .profile for ksh', () => {
+    process.env.SHELL = '/bin/tcsh';
+    expect(Utils.getPrimaryShellRc()).toBe(path.join(homeDir, '.cshrc'));
+
+    process.env.SHELL = '/bin/ksh';
+    expect(Utils.getShellRcFiles()).toEqual([path.join(homeDir, '.profile'), path.join(homeDir, '.kshrc')]);
+  });
+
+  it('uses .profile for sh', () => {
+    process.env.SHELL = '/bin/sh';
+    expect(Utils.getShellRcFiles()).toEqual([path.join(homeDir, '.profile')]);
   });
 });

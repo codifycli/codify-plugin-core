@@ -160,6 +160,11 @@ Resources are configured via `ResourceSettings<T>` returned by `getSettings()`:
   1.9.0). `codify destroy` asks which items to remove and sends a stateful plan with `desired` = state minus those items
   With `preventDestroy` (`destroyItemsOnly`, ex: apt, npm) a destroy is planned as a modify that empties the item
   parameters, and the CLI doesn't offer to remove the resource itself
+- `category`, `keywords`, `homepage`, `alternatives`: registry metadata (the resource's category, search terms, the
+  tool's website and resource types that do the same job). Sent in the resource info (`@codifycli/schemas` 1.10.0) and
+  read by plugin builds to fill the registry; the CLI doesn't use them
+- **Shell detection**: `Utils.getShell()` / `getShellRcFiles()` go through `shellFromPath()`, which matches the shell's
+  file name exactly (`fish`, `tcsh`, `dash`...). Don't match on the end of the path: fish, csh and ksh end with "sh"
 - **Validation after apply**: stateful plans use the previous values (`currentConfig`) as the state, so removed items
   are checked and other installed items are ignored. Stateless plans use desired / desired
 - **Stateful plans filter array elements and object keys by state + desired**: elements in the state but not in desired

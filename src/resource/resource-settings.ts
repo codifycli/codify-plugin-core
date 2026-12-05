@@ -1,4 +1,4 @@
-import { LinuxDistro, OS, StringIndexedObject } from '@codifycli/schemas';
+import { LinuxDistro, OS, ResourceCategory, StringIndexedObject } from '@codifycli/schemas';
 import { JSONSchemaType } from 'ajv';
 import { ZodObject } from 'zod';
 
@@ -255,6 +255,29 @@ export interface ResourceSettings<T extends StringIndexedObject> {
    * don't need to be limited to just the current resource. They can include other resources as well
    */
   exampleConfigs?: ExampleConfigs
+
+  /**
+   * The category the resource is listed under in the registry (codifycli.com/resources).
+   */
+  category?: ResourceCategory;
+
+  /**
+   * Search terms for the registry that aren't already in the type or the description: what the tool is for, the
+   * languages it serves, other names it goes by. Lowercase, ex: `['node', 'javascript', 'version-manager']`.
+   */
+  keywords?: string[];
+
+  /**
+   * The website of the tool the resource installs or configures (ex: `https://brew.sh`). Leave it out for resources
+   * without an upstream project, like shell aliases.
+   */
+  homepage?: string;
+
+  /**
+   * Resource types that do the same job (ex: `['fnm', 'asdf']` for nvm). The registry shows the link on both pages, so
+   * a pair only needs to be declared on one side.
+   */
+  alternatives?: string[];
 }
 
 /**
