@@ -434,6 +434,72 @@ describe('Plan entity tests', () => {
   // with no formulae/casks) refreshed to all-empty stateful arrays. Those were previously treated
   // as "no current parameters", so the post-apply validation plan re-planned it as a CREATE and
   // apply failed with "Additional changes are needed to complete apply."
+  it('Stateful plans only remove items that are in the state but not in desired (item removal)', async () => {
+    const removed: string[] = [];
+    const added: string[] = [];
+
+    class InstalledParameter extends ArrayStatefulParameter<StatefulEmptyConfig, string> {
+      async refresh(): Promise<string[] | null> {
+        // Everything installed on the system, most of it not in the config
+        return ['git-lfs', 'jq', 'wget', 'ffmpeg'];
+      }
+
+      async addItem(item: string): Promise<void> { added.push(item); }
+      async removeItem(item: string): Promise<void> { removed.push(item); }
+    }
+
+    const resource = new class extends Resource<StatefulEmptyConfig> {
+      getSettings(): ResourceSettings<StatefulEmptyConfig> {
+        return {
+          id: 'type',
+          operatingSystems: [OS.Darwin],
+          parameterSettings: {
+            formulae: { stateful: new InstalledParameter() },
+          },
+          importAndDestroy: { destroyItemParameters: ['formulae'] },
+        }
+      }
+
+      async refresh(): Promise<Partial<StatefulEmptyConfig> | null> {
+        return {};
+      }
+
+      async create(): Promise<void> {}
+      async destroy(): Promise<void> {}
+    };
+
+    const controller = new ResourceController(resource);
+    const plan = await controller.plan({ type: 'type' }, { formulae: ['jq'] }, { formulae: ['git-lfs', 'jq'] }, true);
+
+    expect(plan.changeSet.operation).to.eq(ResourceOperation.MODIFY);
+    expect(plan.changeSet.parameterChanges).toMatchObject([
+      { name: 'formulae', operation: ParameterOperation.MODIFY, previousValue: expect.arrayContaining(['git-lfs', 'jq']), newValue: ['jq'] },
+    ]);
+    expect(plan.changeSet.parameterChanges[0].previousValue).toHaveLength(2);
+
+    await controller.apply(plan);
+    expect(removed).toEqual(['git-lfs']);
+    expect(added).toEqual([]);
+
+    // The validation plan after the apply (desired = state) must ignore the unmanaged items
+    const validationPlan = await controller.plan({ type: 'type' }, { formulae: ['jq'] }, { formulae: ['jq'] }, true, 'validationPlan');
+    expect(validationPlan.changeSet.operation).to.eq(ResourceOperation.NOOP);
+  })
+
+  it('Rejects destroyItemParameters that are not array parameters', () => {
+    const resource = new class extends TestResource {
+      getSettings(): ResourceSettings<TestConfig> {
+        return {
+          id: 'type',
+          operatingSystems: [OS.Darwin],
+          importAndDestroy: { destroyItemParameters: ['propA'] },
+        }
+      }
+    }
+
+    expect(() => new ResourceController(resource)).toThrow(/destroyItemParameters must be array parameters: propA/);
+  })
+
   it('Does not plan a CREATE when an existing resource has only empty stateful parameters', async () => {
     const resource = new class extends Resource<StatefulEmptyConfig> {
       getSettings(): ResourceSettings<StatefulEmptyConfig> {

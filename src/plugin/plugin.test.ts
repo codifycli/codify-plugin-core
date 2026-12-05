@@ -667,4 +667,30 @@ describe('Plugin tests', () => {
       expect((resourceDefinitions.find((d) => d.type === 'standalone') as any)?.requires).toEqual([]);
     })
   })
+  describe('destroyItemParameters', () => {
+    it('Returns destroyItemParameters in the resource definitions (undefined when not set)', async () => {
+      const manager = new class extends TestResource {
+        getSettings(): ResourceSettings<any> {
+          return {
+            id: 'manager',
+            operatingSystems: [OS.Darwin],
+            parameterSettings: { propD: { type: 'array' } },
+            importAndDestroy: { destroyItemParameters: ['propD'] },
+          };
+        }
+      }
+
+      const standalone = new class extends TestResource {
+        getSettings(): ResourceSettings<TestConfig> {
+          return { id: 'standalone', operatingSystems: [OS.Darwin] };
+        }
+      }
+
+      const testPlugin = Plugin.create('testPlugin', [manager, standalone]);
+      const { resourceDefinitions } = await testPlugin.initialize({});
+
+      expect((resourceDefinitions.find((d) => d.type === 'manager') as any)?.destroyItemParameters).toEqual(['propD']);
+      expect((resourceDefinitions.find((d) => d.type === 'standalone') as any)?.destroyItemParameters).toBeUndefined();
+    })
+  })
 });

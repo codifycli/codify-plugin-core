@@ -97,6 +97,8 @@ export class Plugin {
             operatingSystems: r.settings.operatingSystems,
             linuxDistros: r.settings.linuxDistros,
             supersededBy: r.settings.importAndDestroy?.supersededBy,
+            // In the ResourceDefinition type since @codifycli/schemas 1.9.0. Older CLIs ignore it (the schema allows extra keys).
+            destroyItemParameters: r.settings.importAndDestroy?.destroyItemParameters,
           }
         })
     }

@@ -189,7 +189,14 @@ export class ParsedResourceSettings<T extends StringIndexedObject> implements Om
     }
 
     if (this.settings.importAndDestroy) {
-      const { requiredParameters, refreshKeys, defaultRefreshValues } = this.settings.importAndDestroy;
+      const { requiredParameters, refreshKeys, defaultRefreshValues, destroyItemParameters } = this.settings.importAndDestroy;
+
+      const invalidItemParameters = destroyItemParameters?.filter((p) =>
+        parsedParameters[p]?.type !== 'array' && schema?.properties?.[p]?.type !== 'array'
+      );
+      if (invalidItemParameters && invalidItemParameters.length > 0) {
+        throw new Error(`Resource: ${this.id}. settings.importAndDestroy.destroyItemParameters must be array parameters: ${invalidItemParameters.join(', ')}`);
+      }
 
       const requiredParametersNotInSchema = requiredParameters
         ?.filter(
