@@ -130,6 +130,23 @@ export class Plan<T extends StringIndexedObject> {
     if (filteredCurrentParameters && !desired) {
       // We can manually override destroys. If a resource cannot be destroyed (for instance the npm resource relies on NodeJS being created and destroyed)
       if (!settings.canDestroy) {
+        // Package managers that can't be removed themselves (apt, npm): destroying them removes their items instead
+        if (settings.destroyItemsOnly) {
+          const withoutItems = {
+            ...filteredCurrentParameters,
+            ...Object.fromEntries(settings.destroyItemParameters
+              .filter((p) => filteredCurrentParameters![p] !== undefined)
+              .map((p) => [p, []])),
+          } as Partial<T>;
+
+          return new Plan(
+            uuidV4(),
+            ChangeSet.calculateModification(withoutItems, filteredCurrentParameters, settings.parameterSettings),
+            core,
+            isStateful,
+          )
+        }
+
         return new Plan(
           uuidV4(),
           ChangeSet.noop(filteredCurrentParameters, settings),
@@ -326,15 +343,10 @@ export class Plan<T extends StringIndexedObject> {
       return null
     }
 
-    // For stateful mode, we're done after filtering by the keys of desired + state. Stateless mode
-    // requires additional filtering for arrays and objects.
-    if (isStateful && desired) {
-      return filteredCurrent;
-    }
-
-    // We also want to filter parameters when in delete mode. We don't want to delete parameters (array elements,
-    // object keys) that are not specified in the original config. In stateless mode filter by desired.
-    const filterBy = isStateful ? state : desired;
+    // Filter array elements and object keys too: only the ones in the config are managed. In stateless mode filter by
+    // desired. In stateful mode filter by state + desired: an element in the state but not in desired is planned as a
+    // removal, while elements in neither (ex: the other formulae installed with homebrew) are left alone.
+    const filterBy = isStateful ? mergeFilterValues(state, desired) : desired;
     const filteredValues = Object.fromEntries(
       Object.entries(filteredCurrent)
         .map(([k, v]) => [k, v, settings.parameterSettings[k]?.filterInStatelessMode] as const)
@@ -343,6 +355,26 @@ export class Plan<T extends StringIndexedObject> {
     )
 
     return { ...filteredCurrent, ...filteredValues }
+
+    function mergeFilterValues(a: Partial<T> | null, b: Partial<T> | null): Partial<T> | null {
+      if (!a || !b) {
+        return a ?? b;
+      }
+
+      const result: Record<string, unknown> = { ...a };
+      for (const [k, v] of Object.entries(b)) {
+        const existing = result[k];
+        if (Array.isArray(existing) && Array.isArray(v)) {
+          result[k] = [...existing, ...v];
+        } else if (isSameShape(existing, v) && !Array.isArray(existing) && !Array.isArray(v)) {
+          result[k] = { ...(existing as object), ...(v as object) };
+        } else {
+          result[k] = v ?? existing;
+        }
+      }
+
+      return result as Partial<T>;
+    }
 
     function isSameShape(a: unknown, b: unknown): boolean {
       if (Array.isArray(a) || Array.isArray(b)) {

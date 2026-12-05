@@ -434,6 +434,192 @@ describe('Plan entity tests', () => {
   // with no formulae/casks) refreshed to all-empty stateful arrays. Those were previously treated
   // as "no current parameters", so the post-apply validation plan re-planned it as a CREATE and
   // apply failed with "Additional changes are needed to complete apply."
+  it('Stateful plans only remove items that are in the state but not in desired (item removal)', async () => {
+    const removed: string[] = [];
+    const added: string[] = [];
+
+    // Everything installed on the system, most of it not in the config
+    const installed = ['git-lfs', 'jq', 'wget', 'ffmpeg'];
+
+    class InstalledParameter extends ArrayStatefulParameter<StatefulEmptyConfig, string> {
+      async refresh(): Promise<string[] | null> {
+        return [...installed];
+      }
+
+      async addItem(item: string): Promise<void> { added.push(item); }
+      async removeItem(item: string): Promise<void> {
+        removed.push(item);
+        installed.splice(installed.indexOf(item), 1);
+      }
+    }
+
+    const resource = new class extends Resource<StatefulEmptyConfig> {
+      getSettings(): ResourceSettings<StatefulEmptyConfig> {
+        return {
+          id: 'type',
+          operatingSystems: [OS.Darwin],
+          parameterSettings: {
+            formulae: { stateful: new InstalledParameter() },
+          },
+          importAndDestroy: { destroyItemParameters: ['formulae'] },
+        }
+      }
+
+      async refresh(): Promise<Partial<StatefulEmptyConfig> | null> {
+        return {};
+      }
+
+      async create(): Promise<void> {}
+      async destroy(): Promise<void> {}
+    };
+
+    const controller = new ResourceController(resource);
+    const plan = await controller.plan({ type: 'type' }, { formulae: ['jq'] }, { formulae: ['git-lfs', 'jq'] }, true);
+
+    expect(plan.changeSet.operation).to.eq(ResourceOperation.MODIFY);
+    expect(plan.changeSet.parameterChanges).toMatchObject([
+      { name: 'formulae', operation: ParameterOperation.MODIFY, previousValue: expect.arrayContaining(['git-lfs', 'jq']), newValue: ['jq'] },
+    ]);
+    expect(plan.changeSet.parameterChanges[0].previousValue).toHaveLength(2);
+
+    await controller.apply(plan);
+    expect(removed).toEqual(['git-lfs']);
+    expect(added).toEqual([]);
+
+    // The validation plan after the apply (as in Plugin.apply: desired / previous values) must ignore the unmanaged items
+    const validationPlan = await controller.plan({ type: 'type' }, plan.desiredConfig, plan.currentConfig, true, 'validationPlan');
+    expect(validationPlan.changeSet.operation).to.eq(ResourceOperation.NOOP);
+  })
+
+  it('Destroys the items of a resource that cannot be destroyed itself (destroyItemsOnly)', async () => {
+    const removed: string[] = [];
+    let destroyed = false;
+
+    const installed = ['curl', 'git', 'vim'];
+
+    class PackagesParameter extends ArrayStatefulParameter<StatefulEmptyConfig, string> {
+      async refresh(): Promise<string[] | null> {
+        return [...installed];
+      }
+
+      async addItem(): Promise<void> {}
+      async removeItem(item: string): Promise<void> {
+        removed.push(item);
+        installed.splice(installed.indexOf(item), 1);
+      }
+    }
+
+    const resource = new class extends Resource<StatefulEmptyConfig> {
+      getSettings(): ResourceSettings<StatefulEmptyConfig> {
+        return {
+          id: 'type',
+          operatingSystems: [OS.Linux],
+          parameterSettings: { formulae: { stateful: new PackagesParameter() } },
+          importAndDestroy: { preventDestroy: true, destroyItemParameters: ['formulae'] },
+        }
+      }
+
+      async refresh(): Promise<Partial<StatefulEmptyConfig> | null> { return {}; }
+      async create(): Promise<void> {}
+      async destroy(): Promise<void> { destroyed = true; }
+    };
+
+    const controller = new ResourceController(resource);
+    expect(controller.parsedSettings.destroyItemsOnly).to.be.true;
+
+    const plan = await controller.plan({ type: 'type' }, null, { formulae: ['curl'] }, true);
+    expect(plan.changeSet.operation).to.eq(ResourceOperation.MODIFY);
+    expect(plan.changeSet.parameterChanges).toMatchObject([
+      { name: 'formulae', operation: ParameterOperation.REMOVE, previousValue: ['curl'] },
+    ]);
+
+    await controller.apply(plan);
+    expect(removed).toEqual(['curl']);
+    expect(destroyed).to.be.false;
+
+    // Same as Plugin.apply's validation plan for stateful plans (desired / previous values)
+    const validation = await controller.plan({ type: 'type' }, plan.desiredConfig, plan.currentConfig, plan.isStateful, 'validationPlan');
+    expect(validation.requiresChanges()).to.be.false;
+
+    // Nothing declared (codify destroy type): nothing to remove
+    const empty = await controller.plan({ type: 'type' }, null, {}, true);
+    expect(empty.changeSet.operation).to.eq(ResourceOperation.NOOP);
+  })
+
+  it('The validation plan of an item removal still catches an item that was not removed', async () => {
+    class StuckParameter extends ArrayStatefulParameter<StatefulEmptyConfig, string> {
+      async refresh(): Promise<string[] | null> { return ['curl', 'git']; }
+      async addItem(): Promise<void> {}
+      async removeItem(): Promise<void> {} // Silently fails
+    }
+
+    const resource = new class extends Resource<StatefulEmptyConfig> {
+      getSettings(): ResourceSettings<StatefulEmptyConfig> {
+        return {
+          id: 'type',
+          operatingSystems: [OS.Linux],
+          parameterSettings: { formulae: { stateful: new StuckParameter() } },
+          importAndDestroy: { preventDestroy: true, destroyItemParameters: ['formulae'] },
+        }
+      }
+
+      async refresh(): Promise<Partial<StatefulEmptyConfig> | null> { return {}; }
+      async create(): Promise<void> {}
+      async destroy(): Promise<void> {}
+    };
+
+    const controller = new ResourceController(resource);
+    const plan = await controller.plan({ type: 'type' }, null, { formulae: ['curl'] }, true);
+    await controller.apply(plan);
+
+    const validation = await controller.plan({ type: 'type' }, plan.desiredConfig, plan.currentConfig, plan.isStateful, 'validationPlan');
+    expect(validation.requiresChanges()).to.be.true;
+  })
+
+  it('Destroys the items of plain array parameters with modify (destroyItemsOnly)', async () => {
+    const modified: unknown[] = [];
+
+    const resource = new class extends TestResource {
+      getSettings(): ResourceSettings<any> {
+        return {
+          id: 'type',
+          operatingSystems: [OS.Linux],
+          parameterSettings: { install: { type: 'array', canModify: true } },
+          importAndDestroy: { preventDestroy: true, destroyItemParameters: ['install'] },
+        }
+      }
+
+      async refresh(): Promise<Partial<any> | null> {
+        return { install: ['requests', 'flask', 'django'] };
+      }
+
+      async modify(pc: any): Promise<void> {
+        modified.push(pc);
+      }
+    }
+
+    const controller = new ResourceController(resource);
+    const plan = await controller.plan({ type: 'type' }, null, { install: ['flask'] } as any, true);
+    expect(plan.changeSet.operation).to.eq(ResourceOperation.MODIFY);
+
+    await controller.apply(plan);
+    expect(modified).toMatchObject([{ name: 'install', previousValue: ['flask'] }]);
+  })
+
+  it('Rejects destroyItemParameters that are not array parameters', () => {
+    const resource = new class extends TestResource {
+      getSettings(): ResourceSettings<TestConfig> {
+        return {
+          id: 'type',
+          operatingSystems: [OS.Darwin],
+          importAndDestroy: { destroyItemParameters: ['propA'] },
+        }
+      }
+    }
+
+    expect(() => new ResourceController(resource)).toThrow(/destroyItemParameters must be array parameters: propA/);
+  })
+
   it('Does not plan a CREATE when an existing resource has only empty stateful parameters', async () => {
     const resource = new class extends Resource<StatefulEmptyConfig> {
       getSettings(): ResourceSettings<StatefulEmptyConfig> {

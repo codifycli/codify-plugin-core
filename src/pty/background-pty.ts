@@ -34,9 +34,10 @@ export class BackgroundPty implements IPty {
   });
 
   private promiseQueue = new PromiseQueue();
+  private readonly initializing: Promise<void>;
 
   constructor() {
-    this.initialize();
+    this.initializing = this.initialize();
   }
 
   async spawn(cmd: string | string[], options?: SpawnOptions): Promise<SpawnResult> {
@@ -127,6 +128,14 @@ export class BackgroundPty implements IPty {
   }
 
   async kill(): Promise<{ exitCode: number, signal?: number | undefined }> {
+    // Let the setup commands finish writing first. Killing the shell while they are still queued makes node-pty print
+    // "Unhandled pty write error: EBADF" (ex: a refresh that only reads files finishes before the shell is set up).
+    // Bounded in case the shell never answers.
+    await Promise.race([
+      this.initializing.catch(() => {}),
+      new Promise((resolve) => setTimeout(resolve, 3000).unref()),
+    ]);
+
     return new Promise((resolve) => {
       this.basePty.onExit((status) => {
         resolve(status);

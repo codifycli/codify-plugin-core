@@ -155,6 +155,15 @@ Resources are configured via `ResourceSettings<T>` returned by `getSettings()`:
 - `requires`: Resource IDs that must exist (ex: `homebrew`, `xcode-tools` on macOS). The CLI adds a default config for
   missing ones. Sent in the initialize response (`ResourceDefinition.requires`, `@codifycli/schemas` 1.8.0)
 - `canDestroy`: Whether resource can be destroyed (default: true)
+- `importAndDestroy.destroyItemParameters`: Array parameters holding the items a resource manages (formulae of homebrew,
+  versions of nvm). Sent in the initialize response (`ResourceDefinition.destroyItemParameters`, `@codifycli/schemas`
+  1.9.0). `codify destroy` asks which items to remove and sends a stateful plan with `desired` = state minus those items
+  With `preventDestroy` (`destroyItemsOnly`, ex: apt, npm) a destroy is planned as a modify that empties the item
+  parameters, and the CLI doesn't offer to remove the resource itself
+- **Validation after apply**: stateful plans use the previous values (`currentConfig`) as the state, so removed items
+  are checked and other installed items are ignored. Stateless plans use desired / desired
+- **Stateful plans filter array elements and object keys by state + desired**: elements in the state but not in desired
+  are removed, elements in neither (other installed packages) are left alone
 
 ## Implementation Notes
 

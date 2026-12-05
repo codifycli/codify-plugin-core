@@ -186,6 +186,23 @@ export interface ResourceSettings<T extends StringIndexedObject> {
     preventDestroy?: boolean;
 
     /**
+     * Parameters that hold a list of items the resource manages, typically the packages of a package manager
+     * (`formulae` and `casks` of homebrew) or the versions of a version manager (`nodeVersions` of nvm). Destroying the
+     * resource removes every one of these items, including the ones not in the user's config.
+     *
+     * When set, `codify destroy` asks the user which items to remove (planned as a modify that removes only those
+     * items) or whether to remove the resource itself. Runs that can't prompt destroy the resource as before.
+     *
+     * With {@link preventDestroy} (the resource itself can't be removed, ex: apt, npm), destroying the resource removes
+     * its items instead: the destroy is planned as a modify that empties these parameters, and the CLI doesn't offer to
+     * remove the resource itself.
+     *
+     * Every parameter must be an array parameter. Stateful array parameters remove items with their `removeItem()`;
+     * other array parameters with `modify()`.
+     */
+    destroyItemParameters?: Array<keyof T & string>;
+
+    /**
      * Customize the required parameters needed to import this resource. By default, the `requiredParameters` are taken
      * from the identifyingParameters for allowMultiple. The `requiredParameters` parameter must be declared if a complex required is declared in
      * the schema (contains `oneOf`, `anyOf`, `allOf`, `if`, `then`, `else`).

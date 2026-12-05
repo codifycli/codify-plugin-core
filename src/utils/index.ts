@@ -245,12 +245,13 @@ export const Utils = {
     return lines.includes(directory);
   },
 
-  async assertBrewInstalled(): Promise<void> {
+  /** Throws if Homebrew isn't installed. `action` describes what needs it (ex: `install git-lfs`). */
+  async assertBrewInstalled(action?: string): Promise<void> {
     const $ = getPty();
     const brewCheck = await $.spawnSafe('which brew', { interactive: true });
     if (brewCheck.status === SpawnStatus.ERROR) {
       throw new Error(
-        `Homebrew is not installed. Cannot install git-lfs without Homebrew installed.
+        `Homebrew is not installed. Cannot ${action ?? 'continue'} without Homebrew installed.
 
 Brew can be installed using Codify:
 {
@@ -274,7 +275,7 @@ Brew can be installed using Codify:
 
     const useBrew = forcePackageManager === PackageManager.BREW || (!forcePackageManager && Utils.isMacOS());
     if (useBrew) {
-      await this.assertBrewInstalled();
+      await this.assertBrewInstalled(`install ${packageName}`);
       const brewOpts = options?.[PackageManager.BREW];
       const flags: string[] = [];
       if (brewOpts?.cask || brewOpts?.adopt) flags.push('--cask');
@@ -402,7 +403,7 @@ Brew can be installed using Codify:
 
     const useBrew = forcePackageManager === PackageManager.BREW || (!forcePackageManager && Utils.isMacOS());
     if (useBrew) {
-      await this.assertBrewInstalled();
+      await this.assertBrewInstalled(`uninstall ${packageName}`);
       const brewOpts = options?.[PackageManager.BREW];
       const flags: string[] = [];
       if (brewOpts?.cask || brewOpts?.adopt) flags.push('--cask');

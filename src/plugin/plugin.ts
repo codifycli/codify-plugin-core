@@ -97,6 +97,9 @@ export class Plugin {
             operatingSystems: r.settings.operatingSystems,
             linuxDistros: r.settings.linuxDistros,
             supersededBy: r.settings.importAndDestroy?.supersededBy,
+            // In the ResourceDefinition type since @codifycli/schemas 1.9.0. Older CLIs ignore it (the schema allows extra keys).
+            destroyItemParameters: r.settings.importAndDestroy?.destroyItemParameters,
+            destroyItemsOnly: r.parsedSettings.destroyItemsOnly || undefined,
           }
         })
     }
@@ -282,12 +285,14 @@ export class Plugin {
     });
 
     // Validate using desired/desired. If the apply was successful, no changes should be reported back.
-    // Default back desired back to current if it is not defined (for destroys only)
+    // Default back desired back to current if it is not defined (for destroys only).
+    // Stateful plans (destroys, item removals) keep the previous values as the state: they say which items are managed,
+    // so items removed by the apply are checked and the other installed items are ignored.
     const validationPlan = await ptyLocalStorage.run(new BackgroundPty(), async () => {
       const result = await resource.plan(
         plan.coreParameters,
         plan.desiredConfig,
-        plan.desiredConfig ?? plan.currentConfig,
+        plan.isStateful ? (plan.currentConfig ?? plan.desiredConfig) : (plan.desiredConfig ?? plan.currentConfig),
         plan.isStateful,
         'validationPlan'
       );
