@@ -84,6 +84,16 @@ export class ParsedResourceSettings<T extends StringIndexedObject> implements Om
     return !this.settings.importAndDestroy?.preventDestroy;
   }
 
+  /** Array parameters holding the items of the resource (ex: homebrew formulae). See destroyItemParameters. */
+  get destroyItemParameters(): string[] {
+    return (this.settings.importAndDestroy?.destroyItemParameters ?? []) as string[];
+  }
+
+  /** The resource itself can't be destroyed: destroying it only removes its items (ex: apt, npm). */
+  get destroyItemsOnly(): boolean {
+    return !this.canDestroy && this.destroyItemParameters.length > 0;
+  }
+
   /**
    * The normalized settings of every parameter that has settings (top level or nested), keyed by top level parameter.
    */

@@ -193,6 +193,10 @@ export interface ResourceSettings<T extends StringIndexedObject> {
      * When set, `codify destroy` asks the user which items to remove (planned as a modify that removes only those
      * items) or whether to remove the resource itself. Runs that can't prompt destroy the resource as before.
      *
+     * With {@link preventDestroy} (the resource itself can't be removed, ex: apt, npm), destroying the resource removes
+     * its items instead: the destroy is planned as a modify that empties these parameters, and the CLI doesn't offer to
+     * remove the resource itself.
+     *
      * Every parameter must be an array parameter. Stateful array parameters remove items with their `removeItem()`;
      * other array parameters with `modify()`.
      */

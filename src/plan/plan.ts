@@ -130,6 +130,23 @@ export class Plan<T extends StringIndexedObject> {
     if (filteredCurrentParameters && !desired) {
       // We can manually override destroys. If a resource cannot be destroyed (for instance the npm resource relies on NodeJS being created and destroyed)
       if (!settings.canDestroy) {
+        // Package managers that can't be removed themselves (apt, npm): destroying them removes their items instead
+        if (settings.destroyItemsOnly) {
+          const withoutItems = {
+            ...filteredCurrentParameters,
+            ...Object.fromEntries(settings.destroyItemParameters
+              .filter((p) => filteredCurrentParameters![p] !== undefined)
+              .map((p) => [p, []])),
+          } as Partial<T>;
+
+          return new Plan(
+            uuidV4(),
+            ChangeSet.calculateModification(withoutItems, filteredCurrentParameters, settings.parameterSettings),
+            core,
+            isStateful,
+          )
+        }
+
         return new Plan(
           uuidV4(),
           ChangeSet.noop(filteredCurrentParameters, settings),

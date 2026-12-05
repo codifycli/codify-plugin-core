@@ -680,17 +680,30 @@ describe('Plugin tests', () => {
         }
       }
 
+      const itemsOnly = new class extends TestResource {
+        getSettings(): ResourceSettings<any> {
+          return {
+            id: 'items-only',
+            operatingSystems: [OS.Darwin],
+            parameterSettings: { propD: { type: 'array' } },
+            importAndDestroy: { preventDestroy: true, destroyItemParameters: ['propD'] },
+          };
+        }
+      }
+
       const standalone = new class extends TestResource {
         getSettings(): ResourceSettings<TestConfig> {
           return { id: 'standalone', operatingSystems: [OS.Darwin] };
         }
       }
 
-      const testPlugin = Plugin.create('testPlugin', [manager, standalone]);
+      const testPlugin = Plugin.create('testPlugin', [manager, itemsOnly, standalone]);
       const { resourceDefinitions } = await testPlugin.initialize({});
 
       expect((resourceDefinitions.find((d) => d.type === 'manager') as any)?.destroyItemParameters).toEqual(['propD']);
       expect((resourceDefinitions.find((d) => d.type === 'standalone') as any)?.destroyItemParameters).toBeUndefined();
+      expect((resourceDefinitions.find((d) => d.type === 'manager') as any)?.destroyItemsOnly).toBeUndefined();
+      expect((resourceDefinitions.find((d) => d.type === 'items-only') as any)?.destroyItemsOnly).toBe(true);
     })
   })
 });
