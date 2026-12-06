@@ -730,4 +730,45 @@ describe('Plugin tests', () => {
       expect((resourceDefinitions.find((d) => d.type === 'items-only') as any)?.destroyItemsOnly).toBe(true);
     })
   })
+  describe('primaryParameters', () => {
+    it('Returns primaryParameters in the resource definitions (undefined when not set)', async () => {
+      const manager = new class extends TestResource {
+        getSettings(): ResourceSettings<any> {
+          return {
+            id: 'manager',
+            operatingSystems: [OS.Darwin],
+            schema: { type: 'object', properties: { propD: { type: 'array', items: { type: 'string' } } } },
+            primaryParameters: ['propD'],
+          };
+        }
+      }
+
+      const standalone = new class extends TestResource {
+        getSettings(): ResourceSettings<TestConfig> {
+          return { id: 'standalone', operatingSystems: [OS.Darwin] };
+        }
+      }
+
+      const testPlugin = Plugin.create('testPlugin', [manager, standalone]);
+      const { resourceDefinitions } = await testPlugin.initialize({});
+
+      expect((resourceDefinitions.find((d) => d.type === 'manager') as any)?.primaryParameters).toEqual(['propD']);
+      expect((resourceDefinitions.find((d) => d.type === 'standalone') as any)?.primaryParameters).toBeUndefined();
+    })
+
+    it('Rejects parameters that are not in the schema', async () => {
+      const invalid = new class extends TestResource {
+        getSettings(): ResourceSettings<any> {
+          return {
+            id: 'invalid',
+            operatingSystems: [OS.Darwin],
+            schema: { type: 'object', properties: { propD: { type: 'array', items: { type: 'string' } } } },
+            primaryParameters: ['propX'],
+          };
+        }
+      }
+
+      expect(() => Plugin.create('testPlugin', [invalid])).toThrow(/primaryParameters/);
+    })
+  })
 });

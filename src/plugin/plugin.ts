@@ -100,6 +100,8 @@ export class Plugin {
             // In the ResourceDefinition type since @codifycli/schemas 1.9.0. Older CLIs ignore it (the schema allows extra keys).
             destroyItemParameters: r.settings.importAndDestroy?.destroyItemParameters,
             destroyItemsOnly: r.parsedSettings.destroyItemsOnly || undefined,
+            // In the ResourceDefinition type since @codifycli/schemas 1.10.0. Older CLIs ignore it (the schema allows extra keys).
+            primaryParameters: r.settings.primaryParameters?.length ? r.settings.primaryParameters : undefined,
           }
         })
     }

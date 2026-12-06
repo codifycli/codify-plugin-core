@@ -121,6 +121,17 @@ export interface ResourceSettings<T extends StringIndexedObject> {
   requires?: string[];
 
   /**
+   * The optional parameters most people set, typically the items of a package or version manager. The CLI asks for
+   * them when the resource is applied by name (`codify apply homebrew` asks for `formulae` and `casks`, `codify apply
+   * nvm` for `nodeVersions`); the user can leave them empty. They are never asked for resources declared in a config
+   * file. Editors can show them before the other optional parameters. `[]` means none: nothing optional is asked.
+   *
+   * The CLI suggests values from the parameter's completions (see the completions of the plugin), so list parameters
+   * that have them where possible.
+   */
+  primaryParameters?: Array<keyof T & string>;
+
+  /**
    * Options for configuring parameters operations including overriding the equals function, adding default values,
    * applying input transformations, marking values sensitive and attaching stateful parameters.
    *
