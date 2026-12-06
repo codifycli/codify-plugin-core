@@ -101,7 +101,7 @@ export class Plugin {
             destroyItemParameters: r.settings.importAndDestroy?.destroyItemParameters,
             destroyItemsOnly: r.parsedSettings.destroyItemsOnly || undefined,
             // In the ResourceDefinition type since @codifycli/schemas 1.10.0. Older CLIs ignore it (the schema allows extra keys).
-            promptOnApplyParameters: r.settings.promptOnApply?.length ? r.settings.promptOnApply : undefined,
+            primaryParameters: r.settings.primaryParameters?.length ? r.settings.primaryParameters : undefined,
           }
         })
     }

@@ -160,8 +160,8 @@ Resources are configured via `ResourceSettings<T>` returned by `getSettings()`:
   1.9.0). `codify destroy` asks which items to remove and sends a stateful plan with `desired` = state minus those items
   With `preventDestroy` (`destroyItemsOnly`, ex: apt, npm) a destroy is planned as a modify that empties the item
   parameters, and the CLI doesn't offer to remove the resource itself
-- `promptOnApply`: optional parameters the CLI asks for when the resource is applied by name (`codify apply homebrew`
-  asks for `formulae` and `casks`). Sent as `ResourceDefinition.promptOnApplyParameters` (`@codifycli/schemas` 1.10.0).
+- `primaryParameters`: the optional parameters most people set. The CLI asks for them when the resource is applied by
+  name (`codify apply homebrew` asks for `formulae` and `casks`); editors can show them first. Sent as `ResourceDefinition.primaryParameters` (`@codifycli/schemas` 1.10.0).
   Must be parameters of the schema
 - `category`, `keywords`, `homepage`, `alternatives`: registry metadata (the resource's category, search terms, the
   tool's website and resource types that do the same job). Sent in the resource info (`@codifycli/schemas` 1.10.0) and

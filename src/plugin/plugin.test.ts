@@ -730,15 +730,15 @@ describe('Plugin tests', () => {
       expect((resourceDefinitions.find((d) => d.type === 'items-only') as any)?.destroyItemsOnly).toBe(true);
     })
   })
-  describe('promptOnApply', () => {
-    it('Returns promptOnApplyParameters in the resource definitions (undefined when not set)', async () => {
+  describe('primaryParameters', () => {
+    it('Returns primaryParameters in the resource definitions (undefined when not set)', async () => {
       const manager = new class extends TestResource {
         getSettings(): ResourceSettings<any> {
           return {
             id: 'manager',
             operatingSystems: [OS.Darwin],
             schema: { type: 'object', properties: { propD: { type: 'array', items: { type: 'string' } } } },
-            promptOnApply: ['propD'],
+            primaryParameters: ['propD'],
           };
         }
       }
@@ -752,8 +752,8 @@ describe('Plugin tests', () => {
       const testPlugin = Plugin.create('testPlugin', [manager, standalone]);
       const { resourceDefinitions } = await testPlugin.initialize({});
 
-      expect((resourceDefinitions.find((d) => d.type === 'manager') as any)?.promptOnApplyParameters).toEqual(['propD']);
-      expect((resourceDefinitions.find((d) => d.type === 'standalone') as any)?.promptOnApplyParameters).toBeUndefined();
+      expect((resourceDefinitions.find((d) => d.type === 'manager') as any)?.primaryParameters).toEqual(['propD']);
+      expect((resourceDefinitions.find((d) => d.type === 'standalone') as any)?.primaryParameters).toBeUndefined();
     })
 
     it('Rejects parameters that are not in the schema', async () => {
@@ -763,12 +763,12 @@ describe('Plugin tests', () => {
             id: 'invalid',
             operatingSystems: [OS.Darwin],
             schema: { type: 'object', properties: { propD: { type: 'array', items: { type: 'string' } } } },
-            promptOnApply: ['propX'],
+            primaryParameters: ['propX'],
           };
         }
       }
 
-      expect(() => Plugin.create('testPlugin', [invalid])).toThrow(/promptOnApply/);
+      expect(() => Plugin.create('testPlugin', [invalid])).toThrow(/primaryParameters/);
     })
   })
 });
