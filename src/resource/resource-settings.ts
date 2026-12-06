@@ -97,13 +97,6 @@ export interface ResourceSettings<T extends StringIndexedObject> {
   } | boolean
 
   /**
-   * If true, {@link StatefulParameter} remove() will be called before resource destruction. This is useful
-   * if the stateful parameter needs to be first uninstalled (cleanup) before the overall resource can be
-   * uninstalled. Defaults to false.
-   */
-  removeStatefulParametersBeforeDestroy?: boolean;
-
-  /**
    * An array of type ids of resources that this resource depends on. This affects the order in which multiple resources are
    * planned and applied.
    */
@@ -119,17 +112,6 @@ export interface ResourceSettings<T extends StringIndexedObject> {
    * `Utils.isMacOS() ? ['xcode-tools'] : []`. Defaults to `[]` (nothing is required).
    */
   requires?: string[];
-
-  /**
-   * The optional parameters most people set, typically the items of a package or version manager. The CLI asks for
-   * them when the resource is applied by name (`codify apply homebrew` asks for `formulae` and `casks`, `codify apply
-   * nvm` for `nodeVersions`); the user can leave them empty. They are never asked for resources declared in a config
-   * file. Editors can show them before the other optional parameters. `[]` means none: nothing optional is asked.
-   *
-   * The CLI suggests values from the parameter's completions (see the completions of the plugin), so list parameters
-   * that have them where possible.
-   */
-  primaryParameters?: Array<keyof T & string>;
 
   /**
    * Options for configuring parameters operations including overriding the equals function, adding default values,
@@ -149,35 +131,51 @@ export interface ResourceSettings<T extends StringIndexedObject> {
   transformation?: InputTransformation;
 
   /**
-   * Customize the import and destory behavior of the resource. By default, <code>codify import</code> and <code>codify destroy</code> will call
-   * `refresh()` with every parameter set to null and return the result of the refresh as the imported config. It looks for required parameters
-   * in the schema and will prompt the user for these values before performing the import or destroy.
-   *
-   * <b>Example:</b><br>
-   * Resource `alias` with parameters
+   * How the resource is refreshed from a partial config. Used by `codify import`, `codify refresh` and `codify destroy`,
+   * which only have some of the parameters (or none). By default `refresh()` is called with every parameter set to
+   * null, plus the values the user gave, and the result is the imported config.
    *
    * ```
-   * { alias <b>(*required)</b>: string; value: string;  }
-   * ```
-   *
-   * When the user calls `codify import alias`, they will first be prompted to enter the value for `alias`. Refresh
-   * is then called with `refresh({ alias: 'user-input', value: null })`. The result returned to the user will then be:
-   *
-   * ```
-   * { type: 'alias', alias: 'user-input', value: 'git push' }
+   * // alias: { alias (required): string; value: string }
+   * // codify import alias: the user is asked for `alias`, then refresh({ alias: 'gs', value: null }) is called
    * ```
    */
-  importAndDestroy?: {
+  refreshInput?: {
     /**
-     * Can this resources be imported? If set to false then the codifyCLI will skip over/not consider this
-     * resource valid for imports. Defaults to false.
-     *
-     * Resources that can't be imported in the core library for example are: action resources
-     *
-     * Only use this for resources that truly can't be imported. If the resource conflicts with another resource during
-     * import all (ex: `alias` and `aliases` manage the same state) use {@link supersededBy} instead.
+     * Parameters the user must give before the resource can be imported or destroyed. Defaults to
+     * `allowMultiple.identifyingParameters`, else the `required` of the schema. Must be set when the schema has a
+     * complex `required` (`oneOf`, `anyOf`, `allOf`, `if` / `then` / `else`).
      */
-    preventImport?: boolean;
+    requiredParameters?: Array<keyof T & string>;
+
+    /**
+     * The parameters passed to `refresh()`. Defaults to every parameter of the schema.
+     */
+    keys?: Array<keyof T & string>;
+
+    /**
+     * Values passed to `refresh()` for parameters the user didn't give, in place of null (ex: `{ hosts: [] }`). Must be
+     * in {@link keys} when keys is set.
+     */
+    defaultValues?: Partial<T>;
+
+    /**
+     * Builds the input of `refresh()` for imports. Only for inputs {@link keys} and {@link defaultValues} can't express:
+     * when set, they are ignored for imports (destroys still use them).
+     */
+    map?: (input: Partial<T>, context: RefreshContext<T>) => Partial<T>;
+  };
+
+  /**
+   * How the resource is imported (`codify import`, `codify init`, `codify refresh`).
+   */
+  import?: {
+    /**
+     * The resource can't be imported (ex: action). Only use this for resources that truly can't be imported. If the
+     * resource conflicts with another one during import all (ex: `alias` and `aliases` manage the same state) use
+     * {@link supersededBy} instead.
+     */
+    disabled?: boolean;
 
     /**
      * The type id of another resource that manages the same system state as this one, typically the plural version of
@@ -189,106 +187,66 @@ export interface ResourceSettings<T extends StringIndexedObject> {
      * {@link allowMultiple.findAllParameters}.
      */
     supersededBy?: string;
-
-    /**
-     * Can this resources be destroyed? If set to false then the codifyCLI will skip over/not consider this
-     * resource valid for destroys. Defaults to false.
-     */
-    preventDestroy?: boolean;
-
-    /**
-     * Parameters that hold a list of items the resource manages, typically the packages of a package manager
-     * (`formulae` and `casks` of homebrew) or the versions of a version manager (`nodeVersions` of nvm). Destroying the
-     * resource removes every one of these items, including the ones not in the user's config.
-     *
-     * When set, `codify destroy` asks the user which items to remove (planned as a modify that removes only those
-     * items) or whether to remove the resource itself. Runs that can't prompt destroy the resource as before.
-     *
-     * With {@link preventDestroy} (the resource itself can't be removed, ex: apt, npm), destroying the resource removes
-     * its items instead: the destroy is planned as a modify that empties these parameters, and the CLI doesn't offer to
-     * remove the resource itself.
-     *
-     * Every parameter must be an array parameter. Stateful array parameters remove items with their `removeItem()`;
-     * other array parameters with `modify()`.
-     */
-    destroyItemParameters?: Array<keyof T & string>;
-
-    /**
-     * Customize the required parameters needed to import this resource. By default, the `requiredParameters` are taken
-     * from the identifyingParameters for allowMultiple. The `requiredParameters` parameter must be declared if a complex required is declared in
-     * the schema (contains `oneOf`, `anyOf`, `allOf`, `if`, `then`, `else`).
-     * <br>
-     * The user will be prompted for the required parameters before the import starts. This is done because for most resources
-     * the required parameters change the behaviour of the refresh (for example for the `alias` resource, the `alias` parmaeter
-     * chooses which alias the resource is managing).
-     *
-     * See {@link importAndDestroy} for more information on how importing works.
-     */
-    requiredParameters?: Array<Partial<keyof T>>;
-
-    /**
-     * Customize which keys will be refreshed in the import. Typically, `refresh()` statements only refresh
-     * the parameters provided as the input. Use `refreshKeys` to control which parameter keys are passed in.
-     * <br>
-     * By default all parameters (except for {@link requiredParameters }) are passed in with the value `null`. The passed
-     * in value can be customized using {@link defaultRefreshValues}
-     *
-     * See {@link importAndDestroy} for more information on how importing works.
-     */
-    refreshKeys?: Array<Partial<keyof T>>;
-
-    /**
-     * Customize the value that is passed into refresh when importing. This must only contain keys found in {@link refreshKeys}.
-     *
-     * See {@link importAndDestroy} for more information on how importing works.
-     */
-    defaultRefreshValues?: Partial<T>;
-
-    /**
-     * A custom function that maps the input to what gets passed to refresh for imports. If this is set, then refreshKeys and
-     * defaultRefreshValues are ignored.
-     *
-     * @param input
-     * @param context
-     */
-    refreshMapper?: (input: Partial<T>, context: RefreshContext<T>) => Partial<T>;
-  }
+  };
 
   /**
-   * Represents the default config that is added to the editor with prefilled properties. For some resources
-   *
-   * @type {Partial<T>}
+   * How the resource is destroyed (`codify destroy`).
    */
-  defaultConfig?: Partial<T>
+  destroy?: {
+    /**
+     * - `resource` (default): the resource itself is removed. If parameters are marked
+     *   {@link ParameterSetting.destroyItems}, the CLI asks which items to remove, or whether to remove the resource.
+     * - `itemsOnly`: the resource can't be removed itself (ex: apt, npm). Destroying it removes the items of the
+     *   parameters marked {@link ParameterSetting.destroyItems} (planned as a modify that empties them). At least one
+     *   parameter must be marked.
+     * - `never`: the resource can't be destroyed.
+     */
+    mode?: 'itemsOnly' | 'never' | 'resource';
+
+    /**
+     * Call the stateful parameters' `remove()` before the resource is destroyed, for items that must be uninstalled
+     * before the resource itself can be. Defaults to false.
+     */
+    removeStatefulParametersFirst?: boolean;
+  };
 
   /**
-   * A collection of example configs used to give users an idea on how to use this specific resource. These examples
-   * don't need to be limited to just the current resource. They can include other resources as well
+   * Information for the resource registry (codifycli.com/resources) and editors. Doesn't change how the resource works.
    */
-  exampleConfigs?: ExampleConfigs
+  registry?: {
+    /**
+     * The config added when the resource is added in an editor, with prefilled values.
+     */
+    defaultConfig?: Partial<T>;
 
-  /**
-   * The category the resource is listed under in the registry (codifycli.com/resources).
-   */
-  category?: ResourceCategory;
+    /**
+     * Example configs that show how to use the resource. They can include other resources as well.
+     */
+    exampleConfigs?: ExampleConfigs;
 
-  /**
-   * Search terms for the registry that aren't already in the type or the description: what the tool is for, the
-   * languages it serves, other names it goes by. Lowercase, ex: `['node', 'javascript', 'version-manager']`.
-   */
-  keywords?: string[];
+    /**
+     * The category the resource is listed under.
+     */
+    category?: ResourceCategory;
 
-  /**
-   * The website of the tool the resource installs or configures (ex: `https://brew.sh`). Leave it out for resources
-   * without an upstream project, like shell aliases.
-   */
-  homepage?: string;
+    /**
+     * Search terms that aren't already in the type or the description: what the tool is for, the languages it serves,
+     * other names it goes by. Lowercase, ex: `['node', 'javascript', 'version-manager']`.
+     */
+    keywords?: string[];
 
-  /**
-   * Resource types that do the same job (ex: `['fnm', 'asdf']` for nvm). The registry shows the link on both pages, so
-   * a pair only needs to be declared on one side.
-   */
-  alternatives?: string[];
+    /**
+     * The website of the tool the resource installs or configures (ex: `https://brew.sh`). Leave it out for resources
+     * without an upstream project, like shell aliases.
+     */
+    homepage?: string;
+
+    /**
+     * Resource types that do the same job (ex: `['fnm', 'asdf']` for nvm). The registry shows the link on both pages,
+     * so a pair only needs to be declared on one side.
+     */
+    alternatives?: string[];
+  };
 }
 
 /**
@@ -316,7 +274,26 @@ export type ParameterSettingType =
  * Settings marked *(top level only)* are only allowed on top level parameters. Nested paths (`a[*].b`, `a.*`) may use
  * {@link NestedParameterSetting} options only.
  */
-export interface ParameterSetting extends NestedParameterSetting {
+export interface ParameterSetting<V = any> extends NestedParameterSetting {
+  /**
+   * One of the optional parameters most people set (ex: `formulae` and `casks` of homebrew, `email` and `username` of
+   * git). The CLI asks for them when the resource is applied by name (`codify apply homebrew`), and the user can leave
+   * them empty; they are never asked for resources declared in a config file. Editors show them before the other
+   * optional parameters. Required parameters are always asked and shown first, so they can't be marked.
+   * *(top level only)*
+   */
+  primary?: boolean;
+
+  /**
+   * The parameter holds a list of items the resource manages, typically the packages of a package manager (`formulae`
+   * of homebrew) or the versions of a version manager (`nodeVersions` of nvm). Destroying the resource removes every
+   * one of these items, including the ones not in the user's config, so `codify destroy` asks which items to remove
+   * (planned as a modify that removes only those) or whether to remove the resource itself. See
+   * {@link ResourceSettings.destroy}. Array parameters only: stateful ones remove items with `removeItem()`, others
+   * with `modify()`. *(top level only)*
+   */
+  destroyItems?: NonNullable<V> extends readonly unknown[] ? boolean : never;
+
   /**
    * Default value for the parameter. If a value is not provided in the config, then this value will be used.
    * *(top level only)*
@@ -451,7 +428,7 @@ export interface NestedParameterSetting {
  * ```
  */
 export type ParameterSettings<T> =
-  { [K in keyof T]?: ParameterSetting }
+  { [K in keyof T]?: ParameterSetting<T[K]> }
   & { [P in NestedConfigPath<T>]?: NestedParameterSetting };
 
 export function resolveMatcher<T extends StringIndexedObject>(

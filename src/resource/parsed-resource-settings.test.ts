@@ -68,7 +68,7 @@ describe('Resource options parser tests', () => {
     expect(() => new ParsedResourceSettings(option)).toThrowError();
   })
 
-  it('Throws an error when an import.requiredParameters is declared improperly', () => {
+  it('Throws an error when refreshInput.requiredParameters is declared improperly', () => {
     const schema = {
       '$schema': 'http://json-schema.org/draft-07/schema',
       'type': 'object',
@@ -83,7 +83,7 @@ describe('Resource options parser tests', () => {
     const option: ResourceSettings<TestConfig> = {
       id: 'typeId',
       schema,
-      importAndDestroy: {
+      refreshInput: {
         requiredParameters: ['import-error']
       }
     }
@@ -91,7 +91,7 @@ describe('Resource options parser tests', () => {
     expect(() => new ParsedResourceSettings(option)).toThrowError();
   })
 
-  it('Throws an error when an import.refreshKeys is declared improperly', () => {
+  it('Throws an error when refreshInput.keys is declared improperly', () => {
     const schema = {
       '$schema': 'http://json-schema.org/draft-07/schema',
       'type': 'object',
@@ -106,8 +106,8 @@ describe('Resource options parser tests', () => {
     const option: ResourceSettings<TestConfig> = {
       id: 'typeId',
       schema,
-      importAndDestroy: {
-        refreshKeys: ['import-error']
+      refreshInput: {
+        keys: ['import-error']
       }
     }
 
@@ -129,15 +129,15 @@ describe('Resource options parser tests', () => {
     const option: ResourceSettings<TestConfig> = {
       id: 'typeId',
       schema,
-      importAndDestroy: {
-        refreshKeys: ['remote'],
+      refreshInput: {
+        keys: ['remote'],
       }
     }
 
     expect(() => new ParsedResourceSettings(option)).not.toThrowError()
   })
 
-  it('Throws an error if defaultRefreshValue is not found in refreshKeys', () => {
+  it('Throws an error if a refreshInput.defaultValues key is not in the schema', () => {
     const schema = {
       '$schema': 'http://json-schema.org/draft-07/schema',
       'type': 'object',
@@ -152,8 +152,8 @@ describe('Resource options parser tests', () => {
     const option: ResourceSettings<TestConfig> = {
       id: 'typeId',
       schema,
-      importAndDestroy: {
-        defaultRefreshValues: {
+      refreshInput: {
+        defaultValues: {
           repository: 'abc'
         }
       }
@@ -182,8 +182,8 @@ describe('Resource options parser tests', () => {
       id: 'typeId',
       operatingSystems: [OS.Darwin],
       schema,
-      importAndDestroy: {
-        defaultRefreshValues: {
+      refreshInput: {
+        defaultValues: {
           repository: 'abc'
         }
       }

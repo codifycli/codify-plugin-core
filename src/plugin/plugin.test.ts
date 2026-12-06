@@ -164,7 +164,7 @@ describe('Plugin tests', () => {
     const testPlugin = Plugin.create('testPlugin', [resource as any])
 
     const resourceInfo = await testPlugin.getResourceInfo({ type: 'typeId' })
-    expect(resourceInfo.import).toMatchObject({
+    expect(resourceInfo.refreshInput).toMatchObject({
       requiredParameters: [
         'plugins'
       ]
@@ -194,7 +194,7 @@ describe('Plugin tests', () => {
     const testPlugin = Plugin.create('testPlugin', [resource as any])
 
     const resourceInfo = await testPlugin.getResourceInfo({ type: 'typeId' })
-    expect(resourceInfo.import).toMatchObject({
+    expect(resourceInfo.refreshInput).toMatchObject({
       requiredParameters: [
         'plugins'
       ]
@@ -207,21 +207,25 @@ describe('Plugin tests', () => {
         return {
           id: 'typeId',
           operatingSystems: [OS.Darwin],
-          category: ResourceCategory.LANGUAGES_RUNTIMES,
-          keywords: ['node', 'version-manager'],
-          homepage: 'https://github.com/nvm-sh/nvm',
-          alternatives: ['fnm'],
+          registry: {
+            category: ResourceCategory.LANGUAGES_RUNTIMES,
+            keywords: ['node', 'version-manager'],
+            homepage: 'https://github.com/nvm-sh/nvm',
+            alternatives: ['fnm'],
+            defaultConfig: { propA: 'a' },
+          },
         }
       }
     }
 
     const testPlugin = Plugin.create('testPlugin', [resource as any]);
     const resourceInfo = await testPlugin.getResourceInfo({ type: 'typeId' })
-    expect(resourceInfo).toMatchObject({
+    expect(resourceInfo.registry).toEqual({
       category: 'languages-runtimes',
       keywords: ['node', 'version-manager'],
       homepage: 'https://github.com/nvm-sh/nvm',
       alternatives: ['fnm'],
+      defaultConfig: { propA: 'a' },
     })
   })
 
@@ -251,7 +255,7 @@ describe('Plugin tests', () => {
           id: 'typeId',
           operatingSystems: [OS.Darwin],
           schema,
-          importAndDestroy: {
+          refreshInput: {
             requiredParameters: []
           }
         }
@@ -260,7 +264,7 @@ describe('Plugin tests', () => {
     const testPlugin = Plugin.create('testPlugin', [resource as any])
 
     const resourceInfo = await testPlugin.getResourceInfo({ type: 'typeId' })
-    expect(resourceInfo.import).toMatchObject({
+    expect(resourceInfo.refreshInput).toMatchObject({
       requiredParameters: []
     })
   })
@@ -472,9 +476,9 @@ describe('Plugin tests', () => {
           parameterSettings: {
             hosts: { stateful: new TestStatefulParameter() }
           },
-          importAndDestroy: {
-            refreshKeys: ['hosts'],
-            defaultRefreshValues: { hosts: [] },
+          refreshInput: {
+            keys: ['hosts'],
+            defaultValues: { hosts: [] },
             requiredParameters: []
           },
           dependencies: ['ssh-key'],
@@ -563,8 +567,8 @@ describe('Plugin tests', () => {
         return {
           id: 'testResource',
           operatingSystems: [OS.Darwin],
-          importAndDestroy: {
-            preventImport: true,
+          import: {
+            disabled: true,
           },
           allowMultiple: {
             identifyingParameters: ['propA'],
@@ -599,7 +603,7 @@ describe('Plugin tests', () => {
       expect(resource.findAllCalls).to.eq(1);
     })
 
-    it('Still prevents imports when preventImport is set', async () => {
+    it('Still prevents imports when import.disabled is set', async () => {
       const testPlugin = Plugin.create('testPlugin', [new MultipleResource()]);
 
       await expect(testPlugin.import({ core: { type: 'testResource' }, parameters: {}, autoSearchAll: true }))
@@ -609,7 +613,7 @@ describe('Plugin tests', () => {
     it('Import all uses the same discovery and only calls findAllParameters once', async () => {
       const resource = new class extends MultipleResource {
         getSettings(): ResourceSettings<TestConfig> {
-          return { ...super.getSettings(), importAndDestroy: undefined };
+          return { ...super.getSettings(), import: undefined };
         }
       }
       const testPlugin = Plugin.create('testPlugin', [resource]);
@@ -641,7 +645,7 @@ describe('Plugin tests', () => {
   describe('supersededBy', () => {
     const singular = new class extends TestResource {
       getSettings(): ResourceSettings<TestConfig> {
-        return { id: 'singular', operatingSystems: [OS.Darwin], importAndDestroy: { supersededBy: 'plural' } };
+        return { id: 'singular', operatingSystems: [OS.Darwin], import: { supersededBy: 'plural' } };
       }
     }
 
@@ -655,8 +659,8 @@ describe('Plugin tests', () => {
       const testPlugin = Plugin.create('testPlugin', [singular, plural]);
       const { resourceDefinitions } = await testPlugin.initialize({});
 
-      expect(resourceDefinitions.find((d) => d.type === 'singular')?.supersededBy).to.eq('plural');
-      expect(resourceDefinitions.find((d) => d.type === 'plural')?.supersededBy).to.be.undefined;
+      expect(resourceDefinitions.find((d) => d.type === 'singular')?.import).toEqual({ disabled: undefined, supersededBy: 'plural' });
+      expect(resourceDefinitions.find((d) => d.type === 'plural')?.import).to.be.undefined;
     })
 
     it('Errors if supersededBy is not another resource in the plugin', () => {
@@ -664,7 +668,7 @@ describe('Plugin tests', () => {
 
       const self = new class extends TestResource {
         getSettings(): ResourceSettings<TestConfig> {
-          return { id: 'self', operatingSystems: [OS.Darwin], importAndDestroy: { supersededBy: 'self' } };
+          return { id: 'self', operatingSystems: [OS.Darwin], import: { supersededBy: 'self' } };
         }
       }
       expect(() => Plugin.create('testPlugin', [self])).toThrowError(/supersededBy/);
@@ -691,15 +695,14 @@ describe('Plugin tests', () => {
       expect((resourceDefinitions.find((d) => d.type === 'standalone') as any)?.requires).toEqual([]);
     })
   })
-  describe('destroyItemParameters', () => {
-    it('Returns destroyItemParameters in the resource definitions (undefined when not set)', async () => {
+  describe('destroy', () => {
+    it('Returns the destroy mode and item parameters in the resource definitions (undefined when not set)', async () => {
       const manager = new class extends TestResource {
         getSettings(): ResourceSettings<any> {
           return {
             id: 'manager',
             operatingSystems: [OS.Darwin],
-            parameterSettings: { propD: { type: 'array' } },
-            importAndDestroy: { destroyItemParameters: ['propD'] },
+            parameterSettings: { propD: { type: 'array', destroyItems: true } },
           };
         }
       }
@@ -709,9 +712,15 @@ describe('Plugin tests', () => {
           return {
             id: 'items-only',
             operatingSystems: [OS.Darwin],
-            parameterSettings: { propD: { type: 'array' } },
-            importAndDestroy: { preventDestroy: true, destroyItemParameters: ['propD'] },
+            parameterSettings: { propD: { type: 'array', destroyItems: true } },
+            destroy: { mode: 'itemsOnly' },
           };
+        }
+      }
+
+      const never = new class extends TestResource {
+        getSettings(): ResourceSettings<TestConfig> {
+          return { id: 'never', operatingSystems: [OS.Darwin], destroy: { mode: 'never' } };
         }
       }
 
@@ -721,24 +730,26 @@ describe('Plugin tests', () => {
         }
       }
 
-      const testPlugin = Plugin.create('testPlugin', [manager, itemsOnly, standalone]);
+      const testPlugin = Plugin.create('testPlugin', [manager, itemsOnly, never, standalone]);
       const { resourceDefinitions } = await testPlugin.initialize({});
+      const definition = (type: string) => resourceDefinitions.find((d) => d.type === type);
 
-      expect((resourceDefinitions.find((d) => d.type === 'manager') as any)?.destroyItemParameters).toEqual(['propD']);
-      expect((resourceDefinitions.find((d) => d.type === 'standalone') as any)?.destroyItemParameters).toBeUndefined();
-      expect((resourceDefinitions.find((d) => d.type === 'manager') as any)?.destroyItemsOnly).toBeUndefined();
-      expect((resourceDefinitions.find((d) => d.type === 'items-only') as any)?.destroyItemsOnly).toBe(true);
+      expect(definition('manager')?.destroy).toEqual({ mode: undefined, itemParameters: ['propD'] });
+      expect(definition('items-only')?.destroy).toEqual({ mode: 'itemsOnly', itemParameters: ['propD'] });
+      expect(definition('never')?.destroy).toEqual({ mode: 'never', itemParameters: undefined });
+      expect(definition('standalone')?.destroy).toBeUndefined();
     })
   })
-  describe('primaryParameters', () => {
-    it('Returns primaryParameters in the resource definitions (undefined when not set)', async () => {
+
+  describe('primary parameters', () => {
+    it('Returns the primary parameters in the resource definitions (undefined when not set)', async () => {
       const manager = new class extends TestResource {
         getSettings(): ResourceSettings<any> {
           return {
             id: 'manager',
             operatingSystems: [OS.Darwin],
             schema: { type: 'object', properties: { propD: { type: 'array', items: { type: 'string' } } } },
-            primaryParameters: ['propD'],
+            parameterSettings: { propD: { primary: true } },
           };
         }
       }
@@ -752,23 +763,41 @@ describe('Plugin tests', () => {
       const testPlugin = Plugin.create('testPlugin', [manager, standalone]);
       const { resourceDefinitions } = await testPlugin.initialize({});
 
-      expect((resourceDefinitions.find((d) => d.type === 'manager') as any)?.primaryParameters).toEqual(['propD']);
-      expect((resourceDefinitions.find((d) => d.type === 'standalone') as any)?.primaryParameters).toBeUndefined();
+      expect(resourceDefinitions.find((d) => d.type === 'manager')?.primaryParameters).toEqual(['propD']);
+      expect(resourceDefinitions.find((d) => d.type === 'standalone')?.primaryParameters).toBeUndefined();
     })
 
-    it('Rejects parameters that are not in the schema', async () => {
+    it('Rejects primary on required parameters', async () => {
       const invalid = new class extends TestResource {
         getSettings(): ResourceSettings<any> {
           return {
             id: 'invalid',
             operatingSystems: [OS.Darwin],
-            schema: { type: 'object', properties: { propD: { type: 'array', items: { type: 'string' } } } },
-            primaryParameters: ['propX'],
+            schema: { type: 'object', properties: { propD: { type: 'string' } }, required: ['propD'] },
+            parameterSettings: { propD: { primary: true } },
           };
         }
       }
 
-      expect(() => Plugin.create('testPlugin', [invalid])).toThrow(/primaryParameters/);
+      expect(() => Plugin.create('testPlugin', [invalid])).toThrow(/can't be marked primary: propD/);
+    })
+
+    it('Rejects primary on nested paths', async () => {
+      const invalid = new class extends TestResource {
+        getSettings(): ResourceSettings<any> {
+          return {
+            id: 'invalid',
+            operatingSystems: [OS.Darwin],
+            schema: {
+              type: 'object',
+              properties: { items: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' } } } } },
+            },
+            parameterSettings: { 'items[*].name': { primary: true } as any },
+          };
+        }
+      }
+
+      expect(() => Plugin.create('testPlugin', [invalid])).toThrow(/top level only settings: primary/);
     })
   })
 });

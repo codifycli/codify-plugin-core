@@ -50,6 +50,12 @@ export interface ParsedParameterSetting {
   canModify: boolean;
   setting: boolean;
 
+  /** One of the optional parameters most people set. See ParameterSetting.primary */
+  primary: boolean;
+
+  /** The parameter holds the items the resource manages. See ParameterSetting.destroyItems */
+  destroyItems: boolean;
+
   isEqual: EqualsFn;
 
   /** Set when the parameter is an array. Element level equality. */
@@ -65,7 +71,7 @@ export interface ParsedParameterSetting {
   order?: number;
 }
 
-const TOP_LEVEL_ONLY_KEYS = ['default', 'transformation', 'canModify', 'setting', 'stateful', 'order'] as const;
+const TOP_LEVEL_ONLY_KEYS = ['default', 'transformation', 'canModify', 'setting', 'stateful', 'order', 'primary', 'destroyItems'] as const;
 const VALID_TYPES = new Set<ParameterSettingType>(['any', 'array', 'boolean', 'directory', 'number', 'object', 'string', 'version']);
 
 /**
@@ -284,6 +290,10 @@ function buildParsedSetting(resourceId: string, name: string, root: SettingNode)
   const type = setting.type ?? inferTopLevelType(root);
   const isArray = isArrayNode(root, type);
 
+  if (setting.destroyItems && !isArray) {
+    throw new Error(`Resource: ${resourceId}. Parameter '${root.path}': destroyItems is only valid on array parameters`);
+  }
+
   if (setting.key !== undefined && !isArray) {
     throw new Error(`Resource: ${resourceId}. Parameter '${root.path}': key is only valid on arrays of objects`);
   }
@@ -300,6 +310,8 @@ function buildParsedSetting(resourceId: string, name: string, root: SettingNode)
     transformation: resolveTransformation(setting, root),
     canModify: Boolean(setting.canModify),
     setting: Boolean(setting.setting),
+    primary: Boolean(setting.primary),
+    destroyItems: Boolean(setting.destroyItems),
     isEqual: setting.setting ? () => true : buildEquals(root, type, true),
     isElementEqual: isArray ? buildElementEquals(root) : undefined,
     filterInStatelessMode: resolveFilter(root, type),

@@ -150,22 +150,30 @@ Resources are configured via `ResourceSettings<T>` returned by `getSettings()`:
   `src/resource/parsed-parameter-setting.ts` (merges stateful parameter defaults, infers array/object types from the
   schema, resolves equality/filtering/sensitive paths). Nothing outside that file should special case stateful,
   array or nested parameters.
+- `parameterSettings.<name>.primary`: one of the optional parameters most people set (top level only; required
+  parameters count as primary and can't be marked). The CLI asks for them on `codify apply <type>`; editors show them
+  first. Sent as `ResourceDefinition.primaryParameters`
+- `parameterSettings.<name>.destroyItems`: the array parameter holds items the resource manages (formulae of homebrew,
+  versions of nvm). `codify destroy` asks which items to remove and sends a stateful plan with `desired` = state minus
+  those items. The type only allows it on array parameters
 - `isSensitive`: Marks resource as sensitive (prevents auto-import, hides values)
 - `dependencies`: Resource IDs this resource depends on (soft: only orders resources present in the config)
 - `requires`: Resource IDs that must exist (ex: `homebrew`, `xcode-tools` on macOS). The CLI adds a default config for
-  missing ones. Sent in the initialize response (`ResourceDefinition.requires`, `@codifycli/schemas` 1.8.0)
-- `canDestroy`: Whether resource can be destroyed (default: true)
-- `importAndDestroy.destroyItemParameters`: Array parameters holding the items a resource manages (formulae of homebrew,
-  versions of nvm). Sent in the initialize response (`ResourceDefinition.destroyItemParameters`, `@codifycli/schemas`
-  1.9.0). `codify destroy` asks which items to remove and sends a stateful plan with `desired` = state minus those items
-  With `preventDestroy` (`destroyItemsOnly`, ex: apt, npm) a destroy is planned as a modify that empties the item
-  parameters, and the CLI doesn't offer to remove the resource itself
-- `primaryParameters`: the optional parameters most people set. The CLI asks for them when the resource is applied by
-  name (`codify apply homebrew` asks for `formulae` and `casks`); editors can show them first. Sent as `ResourceDefinition.primaryParameters` (`@codifycli/schemas` 1.10.0).
-  Must be parameters of the schema
-- `category`, `keywords`, `homepage`, `alternatives`: registry metadata (the resource's category, search terms, the
-  tool's website and resource types that do the same job). Sent in the resource info (`@codifycli/schemas` 1.10.0) and
-  read by plugin builds to fill the registry; the CLI doesn't use them
+  missing ones. Sent in the initialize response (`ResourceDefinition.requires`)
+- `refreshInput`: how `refresh()` is called from a partial config, for import, refresh and destroy: `requiredParameters`
+  (asked first; defaults to the identifying parameters, else the schema's `required`; must be set when the schema has a
+  conditional `required`), `keys` (the parameters passed, default all), `defaultValues` (passed instead of null) and
+  `map` (import only, for inputs the other two can't express)
+- `import`: `disabled` (can't be imported, ex: action) and `supersededBy` (skipped by import all in favor of another
+  resource, ex: alias by aliases)
+- `destroy`: `mode` (`resource` default; `itemsOnly`: destroying removes the `destroyItems` parameters' items instead,
+  planned as a modify, ex: apt, npm; `never`) and `removeStatefulParametersFirst`
+- `registry`: `category`, `keywords`, `homepage`, `alternatives`, `defaultConfig`, `exampleConfigs`. Sent in the
+  resource info under `registry` and read by plugin builds to fill the registry; the CLI doesn't use them
+- **Protocol** (`@codifycli/schemas` 2.0): `ResourceDefinition` (initialize) carries `primaryParameters`,
+  `import { disabled, supersededBy }` and `destroy { mode, itemParameters }`; `getResourceInfo` carries the schema,
+  `refreshInput { requiredParameters }` and `registry`. Plugins built with 3.0 need a CLI that reads this format
+  (set `minSupportedCliVersion`)
 - **Shell detection**: `Utils.getShell()` / `getShellRcFiles()` go through `shellFromPath()`, which matches the shell's
   file name exactly (`fish`, `tcsh`, `dash`...). Don't match on the end of the path: fish, csh and ksh end with "sh"
 - **Validation after apply**: stateful plans use the previous values (`currentConfig`) as the state, so removed items
