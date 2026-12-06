@@ -2,7 +2,7 @@
 # Run it from the Actions tab: "Publish to npm" > "Run workflow", then pick the branch.
 # It publishes the version that is in package.json on that branch: bump it first.
 #
-# Only kevinwang5658 can run it (others are stopped by the check in the first job).
+# Anyone with write access to the repository can run it.
 #
 # Auth: npm trusted publishing (OIDC), so no token is stored in GitHub. On npmjs.com,
 # package settings > Trusted publishing > GitHub Actions: this repository, workflow
@@ -32,7 +32,6 @@ concurrency:
 
 jobs:
   publish:
-    if: github.actor == 'kevinwang5658' && github.triggering_actor == 'kevinwang5658'
     runs-on: ubuntu-latest
     environment: npm
     permissions:
