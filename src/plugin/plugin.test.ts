@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Plugin } from './plugin.js';
-import { ApplyRequestData, OS, ParameterOperation, ResourceOperation, StringIndexedObject } from '@codifycli/schemas';
+import { ApplyRequestData, OS, ParameterOperation, ResourceCategory, ResourceOperation, StringIndexedObject } from '@codifycli/schemas';
 import { Resource } from '../resource/resource.js';
 import { Plan } from '../plan/plan.js';
 import { spy } from 'sinon';
@@ -198,6 +198,30 @@ describe('Plugin tests', () => {
       requiredParameters: [
         'plugins'
       ]
+    })
+  })
+
+  it('Sends registry metadata with the resource info', async () => {
+    const resource = new class extends TestResource {
+      getSettings(): ResourceSettings<TestConfig> {
+        return {
+          id: 'typeId',
+          operatingSystems: [OS.Darwin],
+          category: ResourceCategory.LANGUAGES_RUNTIMES,
+          keywords: ['node', 'version-manager'],
+          homepage: 'https://github.com/nvm-sh/nvm',
+          alternatives: ['fnm'],
+        }
+      }
+    }
+
+    const testPlugin = Plugin.create('testPlugin', [resource as any]);
+    const resourceInfo = await testPlugin.getResourceInfo({ type: 'typeId' })
+    expect(resourceInfo).toMatchObject({
+      category: 'languages-runtimes',
+      keywords: ['node', 'version-manager'],
+      homepage: 'https://github.com/nvm-sh/nvm',
+      alternatives: ['fnm'],
     })
   })
 

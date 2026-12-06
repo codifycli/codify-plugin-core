@@ -19,6 +19,34 @@ export enum Shell {
   FISH = 'fish',
 }
 
+const SHELLS_BY_NAME: Record<string, Shell> = {
+  bash: Shell.BASH,
+  zsh: Shell.ZSH,
+  sh: Shell.SH,
+  dash: Shell.SH,
+  ash: Shell.SH,
+  ksh: Shell.KSH,
+  mksh: Shell.KSH,
+  pdksh: Shell.KSH,
+  csh: Shell.CSH,
+  tcsh: Shell.CSH,
+  fish: Shell.FISH,
+};
+
+/**
+ * The shell family of a shell path (`/opt/homebrew/bin/fish` → fish). Matches the file name exactly: matching the end
+ * of the path made fish, csh and ksh look like sh, since their names end with "sh".
+ */
+export function shellFromPath(shellPath: string | undefined): Shell | undefined {
+  if (!shellPath) {
+    return undefined;
+  }
+
+  // Login shells can show up as "-zsh"
+  const name = path.basename(shellPath.trim()).replace(/^-/, '');
+  return SHELLS_BY_NAME[name];
+}
+
 export interface SystemInfo {
   os: OS;
   shell: Shell;
@@ -111,33 +139,7 @@ export const Utils = {
   },
 
   getShell(): Shell | undefined {
-    const shell = process.env.SHELL || os.userInfo().shell || '';
-
-    if (shell.endsWith('bash')) {
-      return Shell.BASH
-    }
-
-    if (shell.endsWith('zsh')) {
-      return Shell.ZSH
-    }
-
-    if (shell.endsWith('sh')) {
-      return Shell.SH
-    }
-
-    if (shell.endsWith('csh')) {
-      return Shell.CSH
-    }
-
-    if (shell.endsWith('ksh')) {
-      return Shell.KSH
-    }
-
-    if (shell.endsWith('fish')) {
-      return Shell.FISH
-    }
-
-    return undefined;
+    return shellFromPath(process.env.SHELL || os.userInfo().shell || '');
   },
 
   /**
@@ -176,10 +178,10 @@ export const Utils = {
   },
 
   getShellRcFiles(): string[] {
-    const shell = process.env.SHELL || os.userInfo().shell || '';
+    const shell = shellFromPath(process.env.SHELL || os.userInfo().shell || '');
     const homeDir = os.homedir();
 
-    if (shell.endsWith('bash')) {
+    if (shell === Shell.BASH) {
       if (Utils.needsLoginShell()) {
         return [
           path.join(homeDir, '.bash_profile'),
@@ -195,7 +197,7 @@ export const Utils = {
       ];
     }
 
-    if (shell.endsWith('zsh')) {
+    if (shell === Shell.ZSH) {
       return [
         path.join(homeDir, '.zshrc'),
         path.join(homeDir, '.zprofile'),
@@ -203,20 +205,20 @@ export const Utils = {
       ];
     }
 
-    if (shell.endsWith('sh')) {
+    if (shell === Shell.SH) {
       return [
         path.join(homeDir, '.profile'),
       ]
     }
 
-    if (shell.endsWith('ksh')) {
+    if (shell === Shell.KSH) {
       return [
         path.join(homeDir, '.profile'),
         path.join(homeDir, '.kshrc'),
       ]
     }
 
-    if (shell.endsWith('csh')) {
+    if (shell === Shell.CSH) {
       return [
         path.join(homeDir, '.cshrc'),
         path.join(homeDir, '.login'),
@@ -224,7 +226,7 @@ export const Utils = {
       ]
     }
 
-    if (shell.endsWith('fish')) {
+    if (shell === Shell.FISH) {
       return [
         path.join(homeDir, '.config/fish/config.fish'),
       ]

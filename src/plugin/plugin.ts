@@ -150,6 +150,10 @@ export class Plugin {
       allowMultiple,
       defaultConfig: resource.settings.defaultConfig,
       exampleConfigs: resource.settings.exampleConfigs,
+      category: resource.settings.category,
+      keywords: resource.settings.keywords,
+      homepage: resource.settings.homepage,
+      alternatives: resource.settings.alternatives,
     }
   }
 
