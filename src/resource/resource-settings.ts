@@ -121,6 +121,16 @@ export interface ResourceSettings<T extends StringIndexedObject> {
   requires?: string[];
 
   /**
+   * Optional parameters the CLI asks for when the resource is applied by name, typically the items of a package or
+   * version manager (`codify apply homebrew` asks for `formulae` and `casks`, `codify apply nvm` for `nodeVersions`).
+   * The user can leave them empty. They are never asked for resources declared in a config file.
+   *
+   * The CLI suggests values from the parameter's completions (see the completions of the plugin), so list parameters
+   * that have them where possible.
+   */
+  promptOnApply?: Array<keyof T & string>;
+
+  /**
    * Options for configuring parameters operations including overriding the equals function, adding default values,
    * applying input transformations, marking values sensitive and attaching stateful parameters.
    *

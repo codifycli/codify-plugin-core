@@ -198,6 +198,11 @@ export class ParsedResourceSettings<T extends StringIndexedObject> implements Om
       )
     }
 
+    const invalidPromptParameters = (this.settings.promptOnApply ?? []).filter((p) => schema && !schema.properties?.[p]);
+    if (invalidPromptParameters.length > 0) {
+      throw new Error(`Resource: ${this.id}. settings.promptOnApply must be parameters of the schema: ${invalidPromptParameters.join(', ')}`);
+    }
+
     if (this.settings.importAndDestroy) {
       const { requiredParameters, refreshKeys, defaultRefreshValues, destroyItemParameters } = this.settings.importAndDestroy;
 
