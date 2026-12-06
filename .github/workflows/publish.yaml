@@ -1,0 +1,83 @@
+# Publishes this package to npm from any branch, tag or commit.
+# Run it from the Actions tab: "Publish to npm" > "Run workflow", then pick the branch.
+# It publishes the version that is in package.json on that branch: bump it first.
+#
+# Anyone with write access to the repository can run it.
+#
+# Auth: npm trusted publishing (OIDC), so no token is stored in GitHub. On npmjs.com,
+# package settings > Trusted publishing > GitHub Actions: this repository, workflow
+# file `publish.yaml`, environment `npm`. An NPM_TOKEN secret is used as a fallback if set.
+
+name: Publish to npm
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'npm dist-tag. Empty: "latest", or the prerelease name for versions like 2.0.0-beta.1 (-> "beta")'
+        required: false
+        default: ''
+      dry_run:
+        description: 'Dry run (build and pack, do not publish)'
+        type: boolean
+        default: false
+      skip_tests:
+        description: 'Skip tests'
+        type: boolean
+        default: false
+
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing and provenance
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+          registry-url: 'https://registry.npmjs.org'
+          cache: 'npm'
+
+      # Trusted publishing needs npm 11.5.1 or later
+      - run: npm install -g npm@^11.5.1 && npm --version
+
+      - run: npm ci
+
+      - name: Test
+        if: ${{ !inputs.skip_tests }}
+        run: npm test -- --run
+
+      - name: Check version and pick dist-tag
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          name=$(node -p "require('./package.json').name")
+          version=$(node -p "require('./package.json').version")
+          if npm view "$name@$version" version >/dev/null 2>&1; then
+            echo "::error::$name@$version is already on npm. Bump the version in package.json first."
+            exit 1
+          fi
+          tag="$INPUT_TAG"
+          if [ -z "$tag" ]; then
+            case "$version" in
+              *-*) tag=$(echo "${version#*-}" | sed -E 's/[^a-zA-Z].*$//'); tag=${tag:-next} ;;
+              *) tag=latest ;;
+            esac
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Publishing $name@$version with tag \`$tag\` from \`$GITHUB_REF_NAME\` ($GITHUB_SHA)" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --access public --tag "${{ steps.meta.outputs.tag }}" ${{ inputs.dry_run && '--dry-run' || '' }}
