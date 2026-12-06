@@ -162,6 +162,30 @@ describe('Resource options parser tests', () => {
     expect(() => new ParsedResourceSettings(option)).toThrowError()
   })
 
+  it('Keeps the root meta of a zod schema (oneOf, $comment)', () => {
+    const schema = z.object({
+      repository: z.string().optional().describe('Repository'),
+      directory: z.string().optional().describe('Directory'),
+      parentDirectory: z.string().optional().describe('Parent directory'),
+    })
+      .meta({ $comment: 'https://example.com', oneOf: [{ required: ['directory'] }, { required: ['parentDirectory'] }] })
+      .describe('A repository');
+
+    const result = new ParsedResourceSettings<any>({
+      id: 'type',
+      operatingSystems: [OS.Darwin],
+      schema,
+      refreshInput: { requiredParameters: ['repository'] },
+    });
+
+    expect(result.schema).toMatchObject({
+      $comment: 'https://example.com',
+      description: 'A repository',
+      oneOf: [{ required: ['directory'] }, { required: ['parentDirectory'] }],
+      title: 'type',
+    });
+  });
+
   it('Can handle a zod schema', () => {
 
     const schema = z.object({

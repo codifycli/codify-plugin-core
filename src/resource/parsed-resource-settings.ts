@@ -62,7 +62,9 @@ export class ParsedResourceSettings<T extends StringIndexedObject> implements Om
             if (ctx.path.length === 0) {
               ctx.jsonSchema.title = settings.id;
               ctx.jsonSchema.description = schema.description ?? settings.description ?? `${settings.id} resource. Can be used to manage ${settings.id}`;
-              ctx.jsonSchema.$comment = (schema.meta() as Record<string, string | undefined> | undefined)?.$comment;
+              // .strict() returns a new schema without the root .meta(), so copy it over (ex: $comment, oneOf)
+              const { description: _description, id: _id, title: _title, ...rootMeta } = (schema.meta() ?? {}) as Record<string, unknown>;
+              Object.assign(ctx.jsonSchema, rootMeta);
             }
           }
         }) as JSONSchemaType<T>
