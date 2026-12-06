@@ -241,19 +241,19 @@ export class ResourceController<T extends StringIndexedObject> {
     await this.applyTransformations(parameters);
 
     // Use refresh parameters if specified, otherwise try to refresh as many parameters as possible here
-    const parametersToRefresh = this.settings.importAndDestroy?.refreshKeys
+    const parametersToRefresh = this.settings.refreshInput?.keys
       ? {
         ...Object.fromEntries(
-          this.settings.importAndDestroy?.refreshKeys.map((k) => [k, null])
+          this.settings.refreshInput.keys.map((k) => [k, null])
         ),
-        ...this.settings.importAndDestroy?.defaultRefreshValues,
+        ...this.settings.refreshInput?.defaultValues,
         ...parameters,
       }
       : {
         ...Object.fromEntries(
           this.getAllParameterKeys().map((k) => [k, null])
         ),
-        ...this.settings.importAndDestroy?.defaultRefreshValues,
+        ...this.settings.refreshInput?.defaultValues,
         ...parameters,
       };
 
@@ -290,7 +290,7 @@ export class ResourceController<T extends StringIndexedObject> {
     parameters: Partial<T>,
     autoSearchAll = false,
   ): Promise<Array<ResourceJson> | null> {
-    if (this.settings.importAndDestroy?.preventImport) {
+    if (this.settings.import?.disabled) {
       throw new Error(`Type: ${this.typeId} cannot be imported`);
     }
 
@@ -308,7 +308,7 @@ export class ResourceController<T extends StringIndexedObject> {
    * {@link ResourceSettings.allowMultiple.findAllParameters}. Each instance is refreshed so only instances that
    * actually exist are returned.
    *
-   * Unlike {@link import}, this is discovery only and is not blocked by `importAndDestroy.preventImport` (ex: destroy
+   * Unlike {@link import}, this is discovery only and is not blocked by `import.disabled` (ex: destroy
    * uses it to let the user pick which instance to remove). Returns an empty array if the resource doesn't support
    * multiple instances or can't discover them.
    *
@@ -425,7 +425,7 @@ export class ResourceController<T extends StringIndexedObject> {
   private async applyDestroy(plan: Plan<T>): Promise<void> {
     // If this option is set (defaults to false), then stateful parameters need to be destroyed
     // as well. This means that the stateful parameter wouldn't have been normally destroyed with applyDestroy()
-    if (this.settings.removeStatefulParametersBeforeDestroy) {
+    if (this.parsedSettings.removeStatefulParametersFirst) {
       const statefulParameterChanges = this.getSortedStatefulParameterChanges(plan.changeSet.parameterChanges)
 
       for (const parameterChange of statefulParameterChanges) {
@@ -574,31 +574,31 @@ ${JSON.stringify(refresh, null, 2)}
   }
 
   private getParametersToRefreshForImport(parameters: Partial<T>, context: RefreshContext<T>): Partial<T> {
-    if (this.settings.importAndDestroy?.refreshMapper) {
-      return this.settings.importAndDestroy?.refreshMapper(parameters, context);
+    if (this.settings.refreshInput?.map) {
+      return this.settings.refreshInput.map(parameters, context);
     }
 
-    return this.settings.importAndDestroy?.refreshKeys
+    return this.settings.refreshInput?.keys
       ? {
         ...Object.fromEntries(
-          this.settings.importAndDestroy?.refreshKeys.map((k) => [k, null])
+          this.settings.refreshInput.keys.map((k) => [k, null])
         ),
-        ...this.settings.importAndDestroy?.defaultRefreshValues,
+        ...this.settings.refreshInput?.defaultValues,
         ...parameters,
-        ...(Object.fromEntries( // If a default value was used, but it was also declared in the defaultRefreshValues, prefer the defaultRefreshValue instead
+        ...(Object.fromEntries( // If a default value was used, but it was also declared in refreshInput.defaultValues, prefer that value instead
           Object.entries(parameters).filter(([k, v]) =>
             this.parsedSettings.defaultValues[k] !== undefined
             && v === this.parsedSettings.defaultValues[k]
             && context.originalDesiredConfig?.[k] === undefined
-            && this.settings.importAndDestroy?.defaultRefreshValues?.[k] !== undefined
-          ).map(([k]) => [k, this.settings.importAndDestroy!.defaultRefreshValues![k]])
+            && this.settings.refreshInput?.defaultValues?.[k] !== undefined
+          ).map(([k]) => [k, this.settings.refreshInput!.defaultValues![k]])
         ))
       }
       : {
         ...Object.fromEntries(
           this.getAllParameterKeys().map((k) => [k, null])
         ),
-        ...this.settings.importAndDestroy?.defaultRefreshValues,
+        ...this.settings.refreshInput?.defaultValues,
         ...parameters,
       };
   }

@@ -459,9 +459,8 @@ describe('Plan entity tests', () => {
           id: 'type',
           operatingSystems: [OS.Darwin],
           parameterSettings: {
-            formulae: { stateful: new InstalledParameter() },
+            formulae: { stateful: new InstalledParameter(), destroyItems: true },
           },
-          importAndDestroy: { destroyItemParameters: ['formulae'] },
         }
       }
 
@@ -514,8 +513,8 @@ describe('Plan entity tests', () => {
         return {
           id: 'type',
           operatingSystems: [OS.Linux],
-          parameterSettings: { formulae: { stateful: new PackagesParameter() } },
-          importAndDestroy: { preventDestroy: true, destroyItemParameters: ['formulae'] },
+          parameterSettings: { formulae: { stateful: new PackagesParameter(), destroyItems: true } },
+          destroy: { mode: 'itemsOnly' },
         }
       }
 
@@ -558,8 +557,8 @@ describe('Plan entity tests', () => {
         return {
           id: 'type',
           operatingSystems: [OS.Linux],
-          parameterSettings: { formulae: { stateful: new StuckParameter() } },
-          importAndDestroy: { preventDestroy: true, destroyItemParameters: ['formulae'] },
+          parameterSettings: { formulae: { stateful: new StuckParameter(), destroyItems: true } },
+          destroy: { mode: 'itemsOnly' },
         }
       }
 
@@ -584,8 +583,8 @@ describe('Plan entity tests', () => {
         return {
           id: 'type',
           operatingSystems: [OS.Linux],
-          parameterSettings: { install: { type: 'array', canModify: true } },
-          importAndDestroy: { preventDestroy: true, destroyItemParameters: ['install'] },
+          parameterSettings: { install: { type: 'array', canModify: true, destroyItems: true } },
+          destroy: { mode: 'itemsOnly' },
         }
       }
 
@@ -606,18 +605,32 @@ describe('Plan entity tests', () => {
     expect(modified).toMatchObject([{ name: 'install', previousValue: ['flask'] }]);
   })
 
-  it('Rejects destroyItemParameters that are not array parameters', () => {
+  it('Rejects destroyItems on parameters that are not arrays', () => {
+    const resource = new class extends TestResource {
+      getSettings(): ResourceSettings<any> {
+        return {
+          id: 'type',
+          operatingSystems: [OS.Darwin],
+          parameterSettings: { propA: { type: 'string', destroyItems: true } },
+        }
+      }
+    }
+
+    expect(() => new ResourceController(resource)).toThrow(/destroyItems is only valid on array parameters/);
+  })
+
+  it('Rejects destroy mode itemsOnly without item parameters', () => {
     const resource = new class extends TestResource {
       getSettings(): ResourceSettings<TestConfig> {
         return {
           id: 'type',
           operatingSystems: [OS.Darwin],
-          importAndDestroy: { destroyItemParameters: ['propA'] },
+          destroy: { mode: 'itemsOnly' },
         }
       }
     }
 
-    expect(() => new ResourceController(resource)).toThrow(/destroyItemParameters must be array parameters: propA/);
+    expect(() => new ResourceController(resource)).toThrow(/itemsOnly' needs at least one parameter marked destroyItems/);
   })
 
   it('Does not plan a CREATE when an existing resource has only empty stateful parameters', async () => {

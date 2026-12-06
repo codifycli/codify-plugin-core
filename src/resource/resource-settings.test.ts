@@ -511,7 +511,7 @@ describe('Resource parameter tests', () => {
             propB: { stateful: statefulParameterB, order: 1 },
             propC: { stateful: statefulParameterC, order: 2 },
           },
-          removeStatefulParametersBeforeDestroy: true,
+          destroy: { removeStatefulParametersFirst: true },
         }
       }
     });
@@ -664,7 +664,7 @@ describe('Resource parameter tests', () => {
         return {
           id: 'resourceType',
           operatingSystems: [OS.Darwin],
-          importAndDestroy: {
+          refreshInput: {
             requiredParameters: [
               'propA',
               'propB',
@@ -755,10 +755,10 @@ describe('Resource parameter tests', () => {
         return {
           id: 'resourceType',
           operatingSystems: [OS.Darwin],
-          importAndDestroy: {
+          refreshInput: {
             requiredParameters: ['propA'],
-            refreshKeys: ['propB', 'propA'],
-            defaultRefreshValues: {
+            keys: ['propB', 'propA'],
+            defaultValues: {
               propB: 6,
             }
           }

@@ -779,9 +779,9 @@ describe('Resource tests', () => {
             prepend: { default: false, setting: true },
             declarationsOnly: { default: false, setting: true },
           },
-          importAndDestroy: {
-            refreshKeys: ['paths', 'declarationsOnly'],
-            defaultRefreshValues: {
+          refreshInput: {
+            keys: ['paths', 'declarationsOnly'],
+            defaultValues: {
               paths: [],
               declarationsOnly: true,
             }
@@ -822,9 +822,9 @@ describe('Resource tests', () => {
             prepend: { default: false, setting: true },
             declarationsOnly: { default: false, setting: true },
           },
-          importAndDestroy: {
-            refreshKeys: ['paths', 'declarationsOnly'],
-            defaultRefreshValues: {
+          refreshInput: {
+            keys: ['paths', 'declarationsOnly'],
+            defaultValues: {
               paths: [],
               declarationsOnly: true,
             }
@@ -866,8 +866,8 @@ describe('Resource tests', () => {
             prepend: { default: false, setting: true },
             declarationsOnly: { default: false, setting: true },
           },
-          importAndDestroy: {
-            refreshMapper: (input, context) => {
+          refreshInput: {
+            map: (input, context) => {
               if (Object.keys(input).length === 0) {
                 return { paths: [], declarationsOnly: true };
               }
@@ -991,8 +991,8 @@ describe('Resource tests', () => {
             prepend: { default: false, setting: true },
             declarationsOnly: { default: false, setting: true },
           },
-          importAndDestroy: {
-            refreshMapper: (input, context) => {
+          refreshInput: {
+            map: (input, context) => {
               if (Object.keys(input).length === 0) {
                 return { paths: [], declarationsOnly: true };
               }

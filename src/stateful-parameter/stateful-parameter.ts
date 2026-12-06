@@ -82,7 +82,7 @@ export abstract class StatefulParameter<T extends StringIndexedObject, V extends
    * Create the stateful parameter on the system. This method is similar {@link Resource.destroy} except that its only
    * applicable to the stateful parameter. The remove method is only called when the stateful parameter already currently exist.
    * This method corresponds to REMOVE parameter operations in a plan.
-   * For resource `DESTORY`, this method is only called if the {@link ResourceSettings.removeStatefulParametersBeforeDestroy}
+   * For resource `DESTORY`, this method is only called if the `destroy.removeStatefulParametersFirst` resource setting
    * is set to true. This method will be called before the resource is destroyed.
    *
    * **Example (Homebrew formula):**

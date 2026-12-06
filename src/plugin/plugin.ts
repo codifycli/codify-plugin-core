@@ -57,9 +57,9 @@ export class Plugin {
     );
 
     for (const controller of controllers) {
-      const supersededBy = controller.settings.importAndDestroy?.supersededBy;
+      const supersededBy = controller.settings.import?.supersededBy;
       if (supersededBy !== undefined && (supersededBy === controller.typeId || !controllersMap.has(supersededBy))) {
-        throw new Error(`Resource: ${controller.typeId}. importAndDestroy.supersededBy must be the type of another resource in this plugin. Received: ${supersededBy}`);
+        throw new Error(`Resource: ${controller.typeId}. import.supersededBy must be the type of another resource in this plugin. Received: ${supersededBy}`);
       }
     }
 
@@ -88,20 +88,26 @@ export class Plugin {
             sensitiveParameters.push('*');
           }
 
+          const { destroyMode, destroyItemParameters, primaryParameters } = r.parsedSettings;
+          const importSettings = r.settings.import;
+
           return {
-            dependencies: r.dependencies,
-            // In the ResourceDefinition type since @codifycli/schemas 1.8.0. Older CLIs ignore it (the schema allows extra keys).
-            requires: r.requires,
             type: r.typeId,
+            dependencies: r.dependencies,
+            requires: r.requires,
             sensitiveParameters,
             operatingSystems: r.settings.operatingSystems,
             linuxDistros: r.settings.linuxDistros,
-            supersededBy: r.settings.importAndDestroy?.supersededBy,
-            // In the ResourceDefinition type since @codifycli/schemas 1.9.0. Older CLIs ignore it (the schema allows extra keys).
-            destroyItemParameters: r.settings.importAndDestroy?.destroyItemParameters,
-            destroyItemsOnly: r.parsedSettings.destroyItemsOnly || undefined,
-            // In the ResourceDefinition type since @codifycli/schemas 1.10.0. Older CLIs ignore it (the schema allows extra keys).
-            primaryParameters: r.settings.primaryParameters?.length ? r.settings.primaryParameters : undefined,
+            primaryParameters: primaryParameters.length > 0 ? primaryParameters : undefined,
+            import: importSettings?.disabled || importSettings?.supersededBy
+              ? { disabled: importSettings.disabled || undefined, supersededBy: importSettings.supersededBy }
+              : undefined,
+            destroy: destroyMode !== 'resource' || destroyItemParameters.length > 0
+              ? {
+                mode: destroyMode === 'resource' ? undefined : destroyMode,
+                itemParameters: destroyItemParameters.length > 0 ? destroyItemParameters : undefined,
+              }
+              : undefined,
           }
         })
     }
@@ -116,7 +122,7 @@ export class Plugin {
 
     const schema = resource.parsedSettings.schema as JSONSchemaType<any> | undefined;
     const requiredPropertyNames = (
-      resource.settings.importAndDestroy?.requiredParameters
+      resource.settings.refreshInput?.requiredParameters
       ?? (typeof resource.settings.allowMultiple === 'object' ? resource.settings.allowMultiple.identifyingParameters : null)
       ?? schema?.required
       ?? undefined
@@ -139,23 +145,14 @@ export class Plugin {
       type: data.type,
       dependencies: resource.dependencies,
       schema: schema as Record<string, unknown> | undefined,
-      importAndDestroy: {
-        preventImport: resource.settings.importAndDestroy?.preventImport,
-        requiredParameters: requiredPropertyNames,
-      },
-      import: {
-        requiredParameters: requiredPropertyNames,
+      refreshInput: {
+        requiredParameters: requiredPropertyNames ?? null,
       },
       operatingSystems: resource.settings.operatingSystems,
       linuxDistros: resource.settings.linuxDistros,
       sensitiveParameters,
       allowMultiple,
-      defaultConfig: resource.settings.defaultConfig,
-      exampleConfigs: resource.settings.exampleConfigs,
-      category: resource.settings.category,
-      keywords: resource.settings.keywords,
-      homepage: resource.settings.homepage,
-      alternatives: resource.settings.alternatives,
+      registry: resource.settings.registry,
     }
   }
 

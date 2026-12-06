@@ -5,7 +5,6 @@ import { z, ZodObject } from 'zod';
 import { StatefulParameterController } from '../stateful-parameter/stateful-parameter-controller.js';
 import { parseParameterSettings, ParsedParameterSetting } from './parsed-parameter-setting.js';
 import {
-  ExampleConfigs,
   InputTransformation,
   resolveMatcher,
   ResourceSettings,
@@ -28,7 +27,6 @@ export class ParsedResourceSettings<T extends StringIndexedObject> implements Om
     findAllParameters?: () => Promise<Array<Partial<T>>>
   } | boolean;
 
-  removeStatefulParametersBeforeDestroy?: boolean | undefined;
   dependencies?: string[] | undefined;
   requires?: string[] | undefined;
   transformation?: InputTransformation;
@@ -38,8 +36,6 @@ export class ParsedResourceSettings<T extends StringIndexedObject> implements Om
 
   isSensitive?: boolean;
 
-  defaultConfig!: Partial<T>;
-  exampleConfigs!: ExampleConfigs;
 
   private settings: ResourceSettings<T>;
 
@@ -66,7 +62,9 @@ export class ParsedResourceSettings<T extends StringIndexedObject> implements Om
             if (ctx.path.length === 0) {
               ctx.jsonSchema.title = settings.id;
               ctx.jsonSchema.description = schema.description ?? settings.description ?? `${settings.id} resource. Can be used to manage ${settings.id}`;
-              ctx.jsonSchema.$comment = (schema.meta() as Record<string, string | undefined> | undefined)?.$comment;
+              // .strict() returns a new schema without the root .meta(), so copy it over (ex: $comment, oneOf)
+              const { description: _description, id: _id, title: _title, ...rootMeta } = (schema.meta() ?? {}) as Record<string, unknown>;
+              Object.assign(ctx.jsonSchema, rootMeta);
             }
           }
         }) as JSONSchemaType<T>
@@ -80,18 +78,39 @@ export class ParsedResourceSettings<T extends StringIndexedObject> implements Om
     return this.id;
   }
 
-  get canDestroy(): boolean {
-    return !this.settings.importAndDestroy?.preventDestroy;
+  get destroyMode(): 'itemsOnly' | 'never' | 'resource' {
+    return this.settings.destroy?.mode ?? 'resource';
   }
 
-  /** Array parameters holding the items of the resource (ex: homebrew formulae). See destroyItemParameters. */
+  get canDestroy(): boolean {
+    return this.destroyMode === 'resource';
+  }
+
+  /** Array parameters holding the items of the resource (ex: homebrew formulae). See ParameterSetting.destroyItems. */
   get destroyItemParameters(): string[] {
-    return (this.settings.importAndDestroy?.destroyItemParameters ?? []) as string[];
+    return this.getFromCacheOrCreate('destroyItemParameters', () =>
+      Object.values(this.parameterSettings as Record<string, ParsedParameterSetting>)
+        .filter((p) => p.destroyItems)
+        .map((p) => p.name)
+    );
   }
 
   /** The resource itself can't be destroyed: destroying it only removes its items (ex: apt, npm). */
   get destroyItemsOnly(): boolean {
-    return !this.canDestroy && this.destroyItemParameters.length > 0;
+    return this.destroyMode === 'itemsOnly';
+  }
+
+  /** The optional parameters most people set. See ParameterSetting.primary. */
+  get primaryParameters(): string[] {
+    return this.getFromCacheOrCreate('primaryParameters', () =>
+      Object.values(this.parameterSettings as Record<string, ParsedParameterSetting>)
+        .filter((p) => p.primary)
+        .map((p) => p.name)
+    );
+  }
+
+  get removeStatefulParametersFirst(): boolean {
+    return Boolean(this.settings.destroy?.removeStatefulParametersFirst);
   }
 
   /**
@@ -170,77 +189,48 @@ export class ParsedResourceSettings<T extends StringIndexedObject> implements Om
     }
 
     const schema = this.schema as JSONSchemaType<any>;
-    if (!this.settings.importAndDestroy && (schema?.oneOf
-        && Array.isArray(schema.oneOf)
-        && schema.oneOf.some((s) => s.required)
-      )
-      || (schema?.anyOf
-        && Array.isArray(schema.anyOf)
-        && schema.anyOf.some((s) => s.required)
-      )
-      || (schema?.allOf
-        && Array.isArray(schema.allOf)
-        && schema.allOf.some((s) => s.required)
-      )
-      || (schema?.then
-        && Array.isArray(schema.then)
-        && schema.then.some((s) => s.required)
-      )
-      || (schema?.else
-        && Array.isArray(schema.else)
-        && schema.else.some((s) => s.required)
-      )
-    ) {
-      throw new Error(`In the schema of ${this.settings.id}, a conditional required was declared (within anyOf, allOf, oneOf, else, or then) but an` +
-        'import.requiredParameters was not found in the resource settings. This is required because Codify uses the required parameter to' +
-        'determine the prompt to ask users during imports. It can\'t parse which parameters are needed when ' +
+    const hasConditionalRequired = ['oneOf', 'anyOf', 'allOf', 'then', 'else'].some((k) => {
+      const branches = schema?.[k];
+      return Array.isArray(branches) ? branches.some((s) => s?.required) : Boolean(branches?.required);
+    });
+    if (hasConditionalRequired && !this.settings.refreshInput?.requiredParameters) {
+      throw new Error(`In the schema of ${this.settings.id}, a conditional required was declared (within anyOf, allOf, oneOf, else, or then) but ` +
+        'refreshInput.requiredParameters was not found in the resource settings. Codify uses the required parameters to ' +
+        'determine what to ask users before imports and destroys. It can\'t tell which parameters are needed when ' +
         'required is declared conditionally.'
       )
     }
 
-    const invalidPromptParameters = (this.settings.primaryParameters ?? []).filter((p) => schema && !schema.properties?.[p]);
-    if (invalidPromptParameters.length > 0) {
-      throw new Error(`Resource: ${this.id}. settings.primaryParameters must be parameters of the schema: ${invalidPromptParameters.join(', ')}`);
+    const notInSchema = (keys: string[] | undefined) => (schema ? (keys ?? []).filter((k) => !schema.properties?.[k]) : []);
+    const fail = (message: string) => {
+      throw new Error(`Resource: ${this.id}. ${message}`);
     }
 
-    if (this.settings.importAndDestroy) {
-      const { requiredParameters, refreshKeys, defaultRefreshValues, destroyItemParameters } = this.settings.importAndDestroy;
+    const required = new Set<string>((schema?.required ?? []) as string[]);
+    const requiredPrimary = this.primaryParameters.filter((p) => required.has(p));
+    if (requiredPrimary.length > 0) {
+      fail(`Required parameters are always asked, so they can't be marked primary: ${requiredPrimary.join(', ')}`);
+    }
 
-      const invalidItemParameters = destroyItemParameters?.filter((p) =>
-        parsedParameters[p]?.type !== 'array' && schema?.properties?.[p]?.type !== 'array'
-      );
-      if (invalidItemParameters && invalidItemParameters.length > 0) {
-        throw new Error(`Resource: ${this.id}. settings.importAndDestroy.destroyItemParameters must be array parameters: ${invalidItemParameters.join(', ')}`);
-      }
+    if (this.destroyMode === 'itemsOnly' && this.destroyItemParameters.length === 0) {
+      fail('destroy.mode \'itemsOnly\' needs at least one parameter marked destroyItems');
+    }
 
-      const requiredParametersNotInSchema = requiredParameters
-        ?.filter(
-          (p) => schema && !(schema.properties[p])
-        )
-      if (schema && requiredParametersNotInSchema && requiredParametersNotInSchema.length > 0) {
-        throw new Error(`The following properties were declared in settings.import.requiredParameters but were not found in the schema:
-${JSON.stringify(requiredParametersNotInSchema, null, 2)}`)
-      }
+    const { requiredParameters, keys, defaultValues } = this.settings.refreshInput ?? {};
+    const invalidRequired = notInSchema(requiredParameters);
+    if (invalidRequired.length > 0) {
+      fail(`refreshInput.requiredParameters must be parameters of the schema: ${invalidRequired.join(', ')}`);
+    }
 
-      const refreshKeyNotInSchema = refreshKeys
-        ?.filter(
-          (k) => schema && !(schema.properties[k])
-        )
-      if (schema && refreshKeyNotInSchema && refreshKeyNotInSchema.length > 0) {
-        throw new Error(`The following properties were declared in settings.import.refreshKeys but were not found in the schema:
-${JSON.stringify(requiredParametersNotInSchema, null, 2)}`)
-      }
+    const invalidKeys = notInSchema(keys);
+    if (invalidKeys.length > 0) {
+      fail(`refreshInput.keys must be parameters of the schema: ${invalidKeys.join(', ')}`);
+    }
 
-      const refreshValueNotInRefreshKey =
-        Object.entries(defaultRefreshValues ?? {})
-          .filter(
-            ([k]) => schema && !(schema.properties[k])
-          ).map(([k]) => k)
-
-      if (schema && refreshValueNotInRefreshKey.length > 0) {
-        throw new Error(`Properties declared in defaultRefreshValues must already be declared in refreshKeys:
-${JSON.stringify(refreshValueNotInRefreshKey, null, 2)}`)
-      }
+    const defaultKeys = Object.keys(defaultValues ?? {});
+    const invalidDefaults = [...notInSchema(defaultKeys), ...(keys ? defaultKeys.filter((k) => !keys.includes(k)) : [])];
+    if (invalidDefaults.length > 0) {
+      fail(`refreshInput.defaultValues must be parameters of the schema${keys ? ' listed in refreshInput.keys' : ''}: ${[...new Set(invalidDefaults)].join(', ')}`);
     }
   }
 
