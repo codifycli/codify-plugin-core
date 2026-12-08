@@ -27,7 +27,9 @@ export class BackgroundPty implements IPty {
   // it sources ~/.profile/~/.bash_profile instead of ~/.bashrc on Linux,
   // hiding PATH exports written by FileUtils.addToShellRc().
   private basePty = pty.spawn(this.getDefaultShell(), Utils.needsLoginShell() ? ['-l', '-i'] : ['-i'], {
-    env: { ...process.env, ...this.historyIgnore },
+    // TERM_PROGRAM lets rc files skip what they shouldn't do for Codify (like the commands of the SequentialPty).
+    // What they print on startup never reaches a command's output: commands write to their own FIFO.
+    env: { ...process.env, ...this.historyIgnore, TERM_PROGRAM: 'codify' },
     cols: 10_000, // Set to a really large value to prevent wrapping
     name: nanoid(6),
     handleFlowControl: true

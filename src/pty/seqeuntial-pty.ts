@@ -13,6 +13,7 @@ import stripAnsi from 'strip-ansi';
 import { Shell, Utils } from '../utils/index.js';
 import { IPty, SpawnError, SpawnOptions, SpawnResult, SpawnStatus } from './index.js';
 import { RunningCommands, stopPtyCommand } from './running-commands.js';
+import { StartupOutputFilter, startupMarker } from './startup-output.js';
 
 EventEmitter.defaultMaxListeners = 1000;
 
@@ -72,7 +73,9 @@ export class SequentialPty implements IPty {
       // zsh autocorrect prompts (e.g. "zsh: correct 'config' to '.config' [nyae]?") will hang
       // the pty waiting for interactive input. Can't be disabled via env var; must unset the options explicitly.
       const disableAutocorrect = Utils.getShell() === Shell.ZSH ? 'unsetopt CORRECT CORRECT_ALL 2>/dev/null; ' : '';
-      const wrappedCmd = `${disableAutocorrect}${cmd}`;
+      // The shell's startup output (rc files) comes before the marker and is dropped (see startup-output.ts)
+      const startup = startupMarker();
+      const wrappedCmd = `${disableAutocorrect}${startup.command} ${cmd}`;
       // Add -l (login shell) only for GUI launches (e.g. the Codify desktop app),
       // detected via the absence of process.env.SHELL, so rc files sourced via
       // ~/.zshrc/~/.zprofile are picked up. On terminal/CI launches, avoid -l:
@@ -96,10 +99,13 @@ export class SequentialPty implements IPty {
       });
 
       // All command output goes to stdout. The CLI decides what to show (verbose mode, slow resources)
+      const startupFilter = new StartupOutputFilter(startup.marker);
       mPty.onData((data) => {
-        process.stdout.write(data);
+        const commandOutput = startupFilter.push(data.toString());
+        if (commandOutput === '') return;
 
-        output.push(data.toString());
+        process.stdout.write(commandOutput);
+        output.push(commandOutput);
       })
 
       const resizeListener = () => {
@@ -116,6 +122,13 @@ export class SequentialPty implements IPty {
         // node-pty reports exitCode 0 for a command killed by a signal (ex: stopped by the user): use the shell's 128 + n
         const result = { exitCode: exit.signal ? 128 + exit.signal : exit.exitCode };
         RunningCommands.finished(commandId, result.exitCode);
+
+        // The marker never came (the shell exited while starting): return everything
+        const heldBack = startupFilter.finish();
+        if (heldBack) {
+          process.stdout.write(heldBack);
+          output.push(heldBack);
+        }
 
         const raw = stripAnsi(output.join('')).replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
         

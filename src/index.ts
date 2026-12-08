@@ -14,6 +14,7 @@ export * from './pty/background-pty.js';
 export * from './pty/index.js'
 export * from './pty/running-commands.js';
 export * from './pty/seqeuntial-pty.js';
+export * from './pty/startup-output.js';
 export * from './resource/parameter-paths.js';
 export { ParameterEquals } from './resource/parsed-parameter-setting.js';
 export * from './resource/parsed-resource-settings.js';
