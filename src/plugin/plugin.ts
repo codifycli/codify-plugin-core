@@ -29,6 +29,7 @@ import { Resource } from '../resource/resource.js';
 import { ResourceController } from '../resource/resource-controller.js';
 import { ptyLocalStorage } from '../utils/pty-local-storage.js';
 import { VerbosityLevel } from '../utils/verbosity-level.js';
+import { IGNORES_SHELL_STARTUP_OUTPUT } from '../pty/startup-output.js';
 
 export class Plugin {
   planStorage: Map<string, Plan<any>>;
@@ -66,7 +67,7 @@ export class Plugin {
     return new Plugin(name, controllersMap, options);
   }
 
-  async initialize(data: InitializeRequestData): Promise<InitializeResponseData> {
+  async initialize(data: InitializeRequestData): Promise<InitializeResponseData & { [IGNORES_SHELL_STARTUP_OUTPUT]: boolean }> {
     if (data.verbosityLevel) {
       VerbosityLevel.set(data.verbosityLevel);
     }
@@ -77,6 +78,10 @@ export class Plugin {
 
     return {
       minSupportedCliVersion: this.minSupportedCliVersion,
+      // Not in @codifycli/schemas yet (the response allows extra fields). Tells the CLI that the shell's startup output
+      // (a greeting printed by an rc file) can't get into the output of this plugin's commands, so its shell check only
+      // has to fail when the shell waits for input.
+      [IGNORES_SHELL_STARTUP_OUTPUT]: true,
       resourceDefinitions: [...this.resourceControllers.values()]
         .map((r) => {
           const sensitiveParameters = [...r.parsedSettings.sensitiveParameters];

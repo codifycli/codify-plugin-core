@@ -97,6 +97,13 @@ documentation and validate schemas.
   The CLI prints `Running command: ...` from it and names the command of a slow resource. The CLI can send
   `commandInput { id, data }` (the user typed into the command) and `commandStop { id }` (Ctrl+C, then SIGHUP and
   SIGKILL, `stopPtyCommand`). Plugins that run commands themselves should register them too. A command killed by a signal exits with 128 + n (error).
+- **Shell startup output** (`src/pty/startup-output.ts`): rc files can print on startup (a greeting, a fortune). Each
+  `SequentialPty` command prints a marker first (`startupMarker`, in two parts so `set -x` doesn't print it) and
+  `StartupOutputFilter` drops what comes before it, from `data` and from stdout (held back until the marker arrives;
+  everything is kept if it never does). `BackgroundPty` doesn't need it: its commands write to their own FIFO, so
+  what the base shell prints never gets in. It sets `TERM_PROGRAM=codify` like the `SequentialPty`, so rc files can
+  skip things for Codify. The initialize response says so with `ignoresShellStartupOutput: true` (not in
+  `@codifycli/schemas` yet): the CLI then only fails its shell check when the shell waits for input.
 - These messages (and `output`) are defined here, not in `@codifycli/schemas` yet. Plugins using them need a CLI that understands
   them: set `minSupportedCliVersion`.
 
