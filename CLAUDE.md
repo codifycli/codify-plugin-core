@@ -197,6 +197,9 @@ Resources are configured via `ResourceSettings<T>` returned by `getSettings()`:
   adding a repository); uninstall removes only the installed packages
   (`-Rns`). Installing throws when no package manager is found. `Utils.isArchBased()` is true on Arch and its
   derivatives (`/etc/arch-release` or `ID_LIKE=arch`, parsed by `src/utils/os-release.ts`)
+  apt: a failed `apt-get update` doesn't stop the install (one broken repository fails the whole update); the reason is
+  logged and added to the install error if that fails too. `aptUpdateProblem()` (`src/utils/apt.ts`) explains a clock
+  that is behind ("not valid yet").
 - **Validation after apply**: stateful plans use the previous values (`currentConfig`) as the state, so removed items
   are checked and other installed items are ignored. Stateless plans use desired / desired
 - **Stateful plans filter array elements and object keys by state + desired**: elements in the state but not in desired
