@@ -9,6 +9,7 @@ import {
   resolveMatcher,
   ResourceSettings,
 } from './resource-settings.js';
+import { Requires } from './requires.js';
 
 export type { ParsedParameterSetting } from './parsed-parameter-setting.js';
 
@@ -28,7 +29,7 @@ export class ParsedResourceSettings<T extends StringIndexedObject> implements Om
   } | boolean;
 
   dependencies?: string[] | undefined;
-  requires?: string[] | undefined;
+  requires?: Requires | undefined;
   transformation?: InputTransformation;
 
   operatingSystems!: Array<OS>;

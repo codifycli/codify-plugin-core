@@ -6,6 +6,7 @@ import { ArrayStatefulParameter, StatefulParameter } from '../stateful-parameter
 import { NestedConfigPath } from './parameter-paths.js';
 import { ParsedResourceSettings } from './parsed-resource-settings.js';
 import { RefreshContext } from './resource.js';
+import { Requires } from './requires.js';
 
 export interface ExampleConfig extends Record<string, unknown> {
   title: string;
@@ -108,10 +109,12 @@ export interface ResourceSettings<T extends StringIndexedObject> {
    * orders resources that are already in the config, the CLI adds a default config for any required type that is
    * missing. Required resources are always applied first.
    *
-   * Evaluated on the machine the plugin runs on, so OS specific requirements can be expressed with
-   * `Utils.isMacOS() ? ['xcode-tools'] : []`. Defaults to `[]` (nothing is required).
+   * A list applies on every OS. Requirements that depend on the OS are a list per OS, keyed like a config's `os`
+   * field: `{ macOS: ['homebrew'], linux: ['curl'] }`. The CLI gets the list of the OS the plugin runs on, and
+   * {@link describeResources} keeps every OS for the registry, so don't branch on the OS here
+   * (`Utils.isMacOS() ? [...] : []`): the registry would only see one of them. Defaults to `[]` (nothing is required).
    */
-  requires?: string[];
+  requires?: Requires;
 
   /**
    * Options for configuring parameters operations including overriding the equals function, adding default values,

@@ -16,6 +16,7 @@ import { ConfigParser } from './config-parser.js';
 import { ParsedResourceSettings } from './parsed-resource-settings.js';
 import { RefreshContext, Resource } from './resource.js';
 import { ResourceSettings } from './resource-settings.js';
+import { currentResourceOs, requiresOn } from './requires.js';
 
 export class ResourceController<T extends StringIndexedObject> {
   readonly resource: Resource<T>
@@ -37,7 +38,8 @@ export class ResourceController<T extends StringIndexedObject> {
 
     this.typeId = this.settings.id;
     this.dependencies = this.settings.dependencies ?? [];
-    this.requires = this.settings.requires ?? [];
+    // The list of the OS the plugin runs on: the CLI adds these types (describeResources() keeps every OS)
+    this.requires = requiresOn(this.settings.requires, currentResourceOs());
     this.parsedSettings = new ParsedResourceSettings<T>(this.settings);
 
     if (this.parsedSettings.schema) {
