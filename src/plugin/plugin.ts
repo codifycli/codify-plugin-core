@@ -18,7 +18,6 @@ import {
   ValidateRequestData,
   ValidateResponseData
 } from '@codifycli/schemas';
-import { JSONSchemaType } from 'ajv';
 
 import { ApplyValidationError } from '../common/errors.js';
 import { Plan } from '../plan/plan.js';
@@ -30,6 +29,7 @@ import { ResourceController } from '../resource/resource-controller.js';
 import { ptyLocalStorage } from '../utils/pty-local-storage.js';
 import { VerbosityLevel } from '../utils/verbosity-level.js';
 import { IGNORES_SHELL_STARTUP_OUTPUT } from '../pty/startup-output.js';
+import { resourceDefinition, resourceInfo } from './describe.js';
 
 export class Plugin {
   planStorage: Map<string, Plan<any>>;
@@ -82,83 +82,17 @@ export class Plugin {
       // (a greeting printed by an rc file) can't get into the output of this plugin's commands, so its shell check only
       // has to fail when the shell waits for input.
       [IGNORES_SHELL_STARTUP_OUTPUT]: true,
-      resourceDefinitions: [...this.resourceControllers.values()]
-        .map((r) => {
-          const sensitiveParameters = [...r.parsedSettings.sensitiveParameters];
-
-          // Here we add '*' if the resource is sensitive but no sensitive parameters are found. This works because the import
-          // sensitivity check only checks for the existance of a sensitive parameter whereas the parameter blocking one blocks
-          // on a specific sensitive parameter.
-          if (r.settings.isSensitive && sensitiveParameters.length === 0) {
-            sensitiveParameters.push('*');
-          }
-
-          const { destroyMode, destroyItemParameters, primaryParameters } = r.parsedSettings;
-          const importSettings = r.settings.import;
-
-          return {
-            type: r.typeId,
-            dependencies: r.dependencies,
-            requires: r.requires,
-            sensitiveParameters,
-            operatingSystems: r.settings.operatingSystems,
-            linuxDistros: r.settings.linuxDistros,
-            primaryParameters: primaryParameters.length > 0 ? primaryParameters : undefined,
-            import: importSettings?.disabled || importSettings?.supersededBy
-              ? { disabled: importSettings.disabled || undefined, supersededBy: importSettings.supersededBy }
-              : undefined,
-            destroy: destroyMode !== 'resource' || destroyItemParameters.length > 0
-              ? {
-                mode: destroyMode === 'resource' ? undefined : destroyMode,
-                itemParameters: destroyItemParameters.length > 0 ? destroyItemParameters : undefined,
-              }
-              : undefined,
-          }
-        })
+      resourceDefinitions: [...this.resourceControllers.values()].map((r) => resourceDefinition(r)),
     }
   }
 
   getResourceInfo(data: GetResourceInfoRequestData): GetResourceInfoResponseData {
-    if (!this.resourceControllers.has(data.type)) {
+    const resource = this.resourceControllers.get(data.type);
+    if (!resource) {
       throw new Error(`Cannot get info for resource ${data.type}, resource doesn't exist`);
     }
 
-    const resource = this.resourceControllers.get(data.type)!;
-
-    const schema = resource.parsedSettings.schema as JSONSchemaType<any> | undefined;
-    const requiredPropertyNames = (
-      resource.settings.refreshInput?.requiredParameters
-      ?? (typeof resource.settings.allowMultiple === 'object' ? resource.settings.allowMultiple.identifyingParameters : null)
-      ?? schema?.required
-      ?? undefined
-    ) as any;
-
-    const allowMultiple = resource.settings.allowMultiple !== undefined
-      && resource.settings.allowMultiple !== false;
-
-    // Here we add '*' if the resource is sensitive but no sensitive parameters are found. This works because the import
-    // sensitivity check only checks for the existance of a sensitive parameter whereas the parameter blocking one blocks
-    // on a specific sensitive parameter.
-    const sensitiveParameters = [...resource.parsedSettings.sensitiveParameters];
-
-    if (resource.settings.isSensitive && sensitiveParameters.length === 0) {
-      sensitiveParameters.push('*');
-    }
-
-    return {
-      plugin: this.name,
-      type: data.type,
-      dependencies: resource.dependencies,
-      schema: schema as Record<string, unknown> | undefined,
-      refreshInput: {
-        requiredParameters: requiredPropertyNames ?? null,
-      },
-      operatingSystems: resource.settings.operatingSystems,
-      linuxDistros: resource.settings.linuxDistros,
-      sensitiveParameters,
-      allowMultiple,
-      registry: resource.settings.registry,
-    }
+    return resourceInfo(resource, this.name);
   }
 
   async match(data: MatchRequestData): Promise<MatchResponseData> {

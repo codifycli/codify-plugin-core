@@ -10,6 +10,7 @@ export * from './plan/change-set.js'
 export * from './plan/plan.js'
 export * from './plan/plan-types.js'
 export * from './plugin/plugin.js'
+export * from './plugin/describe.js'
 export * from './pty/background-pty.js';
 export * from './pty/index.js'
 export * from './pty/running-commands.js';
@@ -18,6 +19,7 @@ export * from './pty/startup-output.js';
 export * from './resource/parameter-paths.js';
 export { ParameterEquals } from './resource/parsed-parameter-setting.js';
 export * from './resource/parsed-resource-settings.js';
+export * from './resource/requires.js';
 export * from './resource/resource.js'
 export * from './resource/resource-settings.js'
 export * from './stateful-parameter/stateful-parameter.js'

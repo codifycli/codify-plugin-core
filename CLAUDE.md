@@ -166,7 +166,13 @@ Resources are configured via `ResourceSettings<T>` returned by `getSettings()`:
 - `isSensitive`: Marks resource as sensitive (prevents auto-import, hides values)
 - `dependencies`: Resource IDs this resource depends on (soft: only orders resources present in the config)
 - `requires`: Resource IDs that must exist (ex: `homebrew`, `xcode-tools` on macOS). The CLI adds a default config for
-  missing ones. Sent in the initialize response (`ResourceDefinition.requires`)
+  missing ones. A list applies on every OS; OS specific ones are a list per OS keyed like a config's `os`
+  (`{ macOS: ['homebrew'], linux: ['curl'] }`, `src/resource/requires.ts`). The initialize response
+  (`ResourceDefinition.requires`) gets the list of the OS the plugin runs on. Don't branch on the OS in getSettings()
+  for it: `describeResources()` keeps every OS
+- **`describeResources(pluginName, resources)`** (`src/plugin/describe.ts`): what initialize and getResourceInfo send,
+  plus `requires` per OS, built from getSettings() without a CLI, IPC or shell. Plugin builds call it to collect registry
+  metadata. The IPC handlers use the same `resourceDefinition()` / `resourceInfo()`
 - `refreshInput`: how `refresh()` is called from a partial config, for import, refresh and destroy: `requiredParameters`
   (asked first; defaults to the identifying parameters, else the schema's `required`; must be set when the schema has a
   conditional `required`), `keys` (the parameters passed, default all), `defaultValues` (passed instead of null) and
