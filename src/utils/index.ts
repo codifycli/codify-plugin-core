@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { getPty, SpawnResult, SpawnStatus } from '../pty/index.js';
+import { aptUpdateProblem } from './apt.js';
 import { OS_RELEASE_PATHS, OsRelease, isArchFamily, parseOsRelease, toLinuxDistro } from './os-release.js';
 
 export function isDebug(): boolean {
@@ -341,7 +342,15 @@ Brew can be installed using Codify:
         packageName = packageNameFor(PackageManager.APT, packageName, options);
         if (!packageName) return;
 
-        await $.spawn('apt-get update', { requiresRoot: true });
+        // apt-get update fails when any one repository fails (a third-party repository that is down, a clock that is
+        // behind), but the others may have updated fine: try the install anyway, and explain the failure if it fails too
+        const update = await $.spawnSafe('apt-get update', { requiresRoot: true });
+        const updateProblem = update.status === SpawnStatus.ERROR ? aptUpdateProblem(update.data) : null;
+        if (updateProblem) {
+          Utils.log(`apt-get update failed, so ${packageName} is installed from the package lists apt already has.\n${updateProblem}`);
+        }
+
+        const explained = (message: string) => (updateProblem ? `${message}\n\napt-get update failed before: ${updateProblem}` : message);
         const flagStr = extraFlags.length > 0 ? `${extraFlags.join(' ')} ` : '';
 
         let status: SpawnResult['status'] = SpawnStatus.ERROR;
@@ -375,7 +384,7 @@ Brew can be installed using Codify:
         const isLockContention = status === SpawnStatus.ERROR
           && (data.includes('Could not get lock') || data.includes('dpkg frontend lock'));
         if (isLockContention) {
-          throw new Error(`Failed to install package ${packageName} via apt: dpkg/apt lock held by another process after ${maxLockRetries} retries: ${data}`);
+          throw new Error(explained(`Failed to install package ${packageName} via apt: dpkg/apt lock held by another process after ${maxLockRetries} retries: ${data}`));
         }
 
         if (status === SpawnStatus.ERROR) {
@@ -386,7 +395,7 @@ Brew can be installed using Codify:
           });
 
           if (fixResult.status === SpawnStatus.ERROR) {
-            throw new Error(`Failed to install package ${packageName} via apt: ${data}`);
+            throw new Error(explained(`Failed to install package ${packageName} via apt: ${data}`));
           }
 
           const retryResult = await $.spawnSafe(`apt-get -y -qq install -o Dpkg::Use-Pty=0 -o Dpkg::Progress-Fancy=0 ${flagStr}${packageName}`, {
@@ -395,7 +404,7 @@ Brew can be installed using Codify:
           });
 
           if (retryResult.status === SpawnStatus.ERROR) {
-            throw new Error(`Failed to install package ${packageName} via apt after fixing dependencies: ${retryResult.data}`);
+            throw new Error(explained(`Failed to install package ${packageName} via apt after fixing dependencies: ${retryResult.data}`));
           }
         }
         return;
