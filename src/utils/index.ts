@@ -78,7 +78,13 @@ export interface BrewOptions extends BasePkgMgrOptions {
 export interface AptOptions extends BasePkgMgrOptions {}
 export interface DnfOptions extends BasePkgMgrOptions {}
 export interface YumOptions extends BasePkgMgrOptions {}
-export interface PacmanOptions extends BasePkgMgrOptions {}
+export interface PacmanOptions extends BasePkgMgrOptions {
+  /**
+   * Sync the package databases and upgrade (`-Syu`) even if an earlier install of this run already did. Needed after
+   * adding a repository to /etc/pacman.conf, whose database isn't downloaded yet.
+   */
+  sync?: boolean;
+}
 
 export type PkgMgrOptionsMap = {
   [PackageManager.BREW]?: BrewOptions;
@@ -436,7 +442,7 @@ Brew can be installed using Codify:
 
         const flagStr = extraFlags.length > 0 ? `${extraFlags.join(' ')} ` : '';
         // --needed skips packages that are already up to date instead of reinstalling them
-        const command = `pacman ${pacmanUpgraded ? '-S' : '-Syu'} --needed --noconfirm ${flagStr}${name}`;
+        const command = `pacman ${pacmanUpgraded && !pacmanOpts?.sync ? '-S' : '-Syu'} --needed --noconfirm ${flagStr}${name}`;
 
         let result: SpawnResult = { status: SpawnStatus.ERROR, data: '', exitCode: 1 };
         const maxLockRetries = 5;

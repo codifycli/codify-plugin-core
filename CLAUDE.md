@@ -187,7 +187,8 @@ Resources are configured via `ResourceSettings<T>` returned by `getSettings()`:
   dnf, yum and pacman on PATH (`Utils.getPackageManager()` says which). Each manager's options take `flags` and
   `packageName` (the name to use with that manager, ex: `{ pacman: { packageName: 'github-cli' } }` for `gh`; empty
   means nothing to install there). pacman upgrades the system (`-Syu`) on the first install of a run, since Arch
-  doesn't support partial upgrades, then installs with `-S --needed`; uninstall removes only the installed packages
+  doesn't support partial upgrades, then installs with `-S --needed` (`{ pacman: { sync: true } }` syncs again, after
+  adding a repository); uninstall removes only the installed packages
   (`-Rns`). Installing throws when no package manager is found. `Utils.isArchBased()` is true on Arch and its
   derivatives (`/etc/arch-release` or `ID_LIKE=arch`, parsed by `src/utils/os-release.ts`)
 - **Validation after apply**: stateful plans use the previous values (`currentConfig`) as the state, so removed items
