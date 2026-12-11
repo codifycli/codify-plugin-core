@@ -1,10 +1,10 @@
 import { LinuxDistro, OS } from '@codifycli/schemas';
 import * as fsSync from 'node:fs';
-import * as fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
 import { getPty, SpawnResult, SpawnStatus } from '../pty/index.js';
+import { OS_RELEASE_PATHS, OsRelease, isArchFamily, parseOsRelease, toLinuxDistro } from './os-release.js';
 
 export function isDebug(): boolean {
   return process.env.DEBUG != null && process.env.DEBUG.includes('codify'); // TODO: replace with debug library
@@ -62,6 +62,12 @@ export enum PackageManager {
 
 export interface BasePkgMgrOptions {
   flags?: string[];
+  /**
+   * The package name(s) to use with this package manager instead of the one passed to installViaPkgMgr /
+   * uninstallViaPkgMgr, for packages named differently (ex: `gh` is `github-cli` on Arch). An empty string means
+   * there is nothing to install with this package manager.
+   */
+  packageName?: string;
 }
 
 export interface BrewOptions extends BasePkgMgrOptions {
@@ -81,6 +87,34 @@ export type PkgMgrOptionsMap = {
   [PackageManager.YUM]?: YumOptions;
   [PackageManager.PACMAN]?: PacmanOptions;
 };
+
+/** The package name to use with a package manager: its `packageName` override, else the name given. */
+function packageNameFor(pm: PackageManager, packageName: string, options?: PkgMgrOptionsMap): string {
+  return options?.[pm]?.packageName ?? packageName;
+}
+
+/** pacman's database lock is held by another pacman (or a pamac/octopi update running in the background). */
+function isPacmanLocked(data: string): boolean {
+  return data.includes('unable to lock database');
+}
+
+/**
+ * Arch doesn't support partial upgrades (`pacman -Sy <pkg>`): installing a package with a synced database but an old
+ * system can break it. So the first install of a run upgrades the system (`-Syu`) and later ones only install.
+ */
+let pacmanUpgraded = false;
+
+function readOsRelease(): OsRelease | undefined {
+  for (const candidate of OS_RELEASE_PATHS) {
+    try {
+      return parseOsRelease(fsSync.readFileSync(candidate, 'utf8'));
+    } catch {
+      // try the next one
+    }
+  }
+
+  return undefined;
+}
 
 export const Utils = {
   /**
@@ -287,7 +321,7 @@ Brew can be installed using Codify:
       // Redirect stdin from /dev/null so Homebrew's ask.rb detects a non-TTY stdin
       // and skips any [y/n] confirmation prompts (e.g. "Do you want to proceed with the installation?").
       // NONINTERACTIVE=1 alone is not sufficient — Homebrew's prompt only checks tty?, not that var.
-      await $.spawn(`brew install ${flagStr}${packageName} < /dev/null`, { interactive: true, env: { HOMEBREW_NO_AUTO_UPDATE: 1, NONINTERACTIVE: 1 } });
+      await $.spawn(`brew install ${flagStr}${packageNameFor(PackageManager.BREW, packageName, options)} < /dev/null`, { interactive: true, env: { HOMEBREW_NO_AUTO_UPDATE: 1, NONINTERACTIVE: 1 } });
       return;
     }
 
@@ -298,6 +332,9 @@ Brew can be installed using Codify:
 
       const isAptInstalled = await $.spawnSafe('which apt');
       if (isAptInstalled.status === SpawnStatus.SUCCESS) {
+        packageName = packageNameFor(PackageManager.APT, packageName, options);
+        if (!packageName) return;
+
         await $.spawn('apt-get update', { requiresRoot: true });
         const flagStr = extraFlags.length > 0 ? `${extraFlags.join(' ')} ` : '';
 
@@ -364,9 +401,12 @@ Brew can be installed using Codify:
       const extraFlags = dnfOpts?.flags ?? [];
       const isDnfInstalled = await $.spawnSafe('which dnf');
       if (isDnfInstalled.status === SpawnStatus.SUCCESS) {
+        const name = packageNameFor(PackageManager.DNF, packageName, options);
+        if (!name) return;
+
         const flagStr = extraFlags.length > 0 ? `${extraFlags.join(' ')} ` : '';
         await $.spawn('dnf update', { requiresRoot: true });
-        await $.spawn(`dnf install ${flagStr}${packageName} -y`, { requiresRoot: true });
+        await $.spawn(`dnf install ${flagStr}${name} -y`, { requiresRoot: true });
         return;
       }
     }
@@ -376,9 +416,12 @@ Brew can be installed using Codify:
       const extraFlags = yumOpts?.flags ?? [];
       const isYumInstalled = await $.spawnSafe('which yum');
       if (isYumInstalled.status === SpawnStatus.SUCCESS) {
+        const name = packageNameFor(PackageManager.YUM, packageName, options);
+        if (!name) return;
+
         const flagStr = extraFlags.length > 0 ? `${extraFlags.join(' ')} ` : '';
         await $.spawn('yum update', { requiresRoot: true });
-        await $.spawn(`yum install ${flagStr}${packageName} -y`, { requiresRoot: true });
+        await $.spawn(`yum install ${flagStr}${name} -y`, { requiresRoot: true });
         return;
       }
     }
@@ -388,12 +431,35 @@ Brew can be installed using Codify:
       const extraFlags = pacmanOpts?.flags ?? [];
       const isPacmanInstalled = await $.spawnSafe('which pacman');
       if (isPacmanInstalled.status === SpawnStatus.SUCCESS) {
+        const name = packageNameFor(PackageManager.PACMAN, packageName, options);
+        if (!name) return;
+
         const flagStr = extraFlags.length > 0 ? `${extraFlags.join(' ')} ` : '';
-        await $.spawn('pacman -Syu', { requiresRoot: true });
-        await $.spawn(`pacman -S ${flagStr}${packageName} --noconfirm`, { requiresRoot: true });
+        // --needed skips packages that are already up to date instead of reinstalling them
+        const command = `pacman ${pacmanUpgraded ? '-S' : '-Syu'} --needed --noconfirm ${flagStr}${name}`;
+
+        let result: SpawnResult = { status: SpawnStatus.ERROR, data: '', exitCode: 1 };
+        const maxLockRetries = 5;
+        for (let attempt = 0; attempt <= maxLockRetries; attempt++) {
+          result = await $.spawnSafe(command, { requiresRoot: true });
+          if (result.status === SpawnStatus.SUCCESS || !isPacmanLocked(result.data) || attempt === maxLockRetries) break;
+
+          await new Promise((resolve) => setTimeout(resolve, 5000 * (attempt + 1)));
+        }
+
+        if (result.status === SpawnStatus.ERROR) {
+          const hint = isPacmanLocked(result.data)
+            ? ' The pacman database is locked by another process (if none is running, remove /var/lib/pacman/db.lck).'
+            : '';
+          throw new Error(`Failed to install package ${name} via pacman.${hint}\n${result.data}`);
+        }
+
+        pacmanUpgraded = true;
         return;
       }
     }
+
+    throw new Error(`Unable to install ${packageName}: no supported package manager was found${forcePackageManager ? ` (${forcePackageManager} is not installed)` : ''}. Codify installs packages with Homebrew on macOS and apt, dnf, yum or pacman on Linux.`);
   },
 
   async uninstallViaPkgMgr(
@@ -412,7 +478,7 @@ Brew can be installed using Codify:
       if (brewOpts?.flags) flags.push(...brewOpts.flags);
       flags.push('--zap');
       const flagStr = flags.length > 0 ? `${flags.join(' ')} ` : '';
-      const { status } = await $.spawnSafe(`brew uninstall ${flagStr}${packageName}`, {
+      const { status } = await $.spawnSafe(`brew uninstall ${flagStr}${packageNameFor(PackageManager.BREW, packageName, options)}`, {
         interactive: true,
         env: { HOMEBREW_NO_AUTO_UPDATE: 1, NONINTERACTIVE: 1 }
       });
@@ -425,8 +491,11 @@ Brew can be installed using Codify:
       const extraFlags = aptOpts?.flags ?? [];
       const isAptInstalled = await $.spawnSafe('which apt');
       if (isAptInstalled.status === SpawnStatus.SUCCESS) {
+        const name = packageNameFor(PackageManager.APT, packageName, options);
+        if (!name) return true;
+
         const flagStr = extraFlags.length > 0 ? `${extraFlags.join(' ')} ` : '';
-        const { status } = await $.spawnSafe(`apt-get -qq autoremove -y -o Dpkg::Use-Pty=0 -o Dpkg::Progress-Fancy=0 --purge ${flagStr}${packageName}`, {
+        const { status } = await $.spawnSafe(`apt-get -qq autoremove -y -o Dpkg::Use-Pty=0 -o Dpkg::Progress-Fancy=0 --purge ${flagStr}${name}`, {
           requiresRoot: true,
           env: { DEBIAN_FRONTEND: 'noninteractive', NEEDRESTART_MODE: 'a' }
         });
@@ -439,8 +508,11 @@ Brew can be installed using Codify:
       const extraFlags = dnfOpts?.flags ?? [];
       const isDnfInstalled = await $.spawnSafe('which dnf');
       if (isDnfInstalled.status === SpawnStatus.SUCCESS) {
+        const name = packageNameFor(PackageManager.DNF, packageName, options);
+        if (!name) return true;
+
         const flagStr = extraFlags.length > 0 ? `${extraFlags.join(' ')} ` : '';
-        const { status } = await $.spawnSafe(`dnf autoremove ${flagStr}${packageName} -y`, { requiresRoot: true });
+        const { status } = await $.spawnSafe(`dnf autoremove ${flagStr}${name} -y`, { requiresRoot: true });
         return status === SpawnStatus.SUCCESS;
       }
     }
@@ -450,8 +522,33 @@ Brew can be installed using Codify:
       const extraFlags = yumOpts?.flags ?? [];
       const isYumInstalled = await $.spawnSafe('which yum');
       if (isYumInstalled.status === SpawnStatus.SUCCESS) {
+        const name = packageNameFor(PackageManager.YUM, packageName, options);
+        if (!name) return true;
+
         const flagStr = extraFlags.length > 0 ? `${extraFlags.join(' ')} ` : '';
-        const { status } = await $.spawnSafe(`yum autoremove ${flagStr}${packageName} -y`, { requiresRoot: true });
+        const { status } = await $.spawnSafe(`yum autoremove ${flagStr}${name} -y`, { requiresRoot: true });
+        return status === SpawnStatus.SUCCESS;
+      }
+    }
+
+    if (forcePackageManager === PackageManager.PACMAN || !forcePackageManager) {
+      const pacmanOpts = options?.[PackageManager.PACMAN];
+      const extraFlags = pacmanOpts?.flags ?? [];
+      const isPacmanInstalled = await $.spawnSafe('which pacman');
+      if (isPacmanInstalled.status === SpawnStatus.SUCCESS) {
+        const names = packageNameFor(PackageManager.PACMAN, packageName, options).split(/\s+/).filter(Boolean);
+        if (names.length === 0) return true;
+
+        // pacman -R fails for every package when one isn't installed, so only remove the installed ones.
+        // -Qq prints the installed ones (and exits with 1 if any is missing).
+        const { data } = await $.spawnSafe(`pacman -Qq ${names.join(' ')}`);
+        const installedLines = new Set(data.split('\n').map((l) => l.trim()));
+        const installed = names.filter((n) => installedLines.has(n));
+        if (installed.length === 0) return true;
+
+        const flagStr = extraFlags.length > 0 ? `${extraFlags.join(' ')} ` : '';
+        // -s also removes the dependencies nothing else needs, -n the backup copies of their config files (like apt's --purge)
+        const { status } = await $.spawnSafe(`pacman -Rns --noconfirm ${flagStr}${installed.join(' ')}`, { requiresRoot: true });
         return status === SpawnStatus.SUCCESS;
       }
     }
@@ -459,17 +556,29 @@ Brew can be installed using Codify:
     return false;
   },
 
-  async getLinuxDistro(): Promise<LinuxDistro | undefined> {
-    const osRelease = await fs.readFile('/etc/os-release', 'utf8');
-    const lines = osRelease.split('\n');
-    for (const line of lines) {
-      if (line.startsWith('ID=')) {
-        const distroId = line.slice(3).trim().replaceAll('"', '');
-        return Object.values(LinuxDistro).includes(distroId as LinuxDistro) ? distroId as LinuxDistro : undefined;
+  /**
+   * The system package manager installViaPkgMgr uses here: Homebrew on macOS, otherwise the first of apt, dnf, yum and
+   * pacman that is on PATH. Undefined when there is none.
+   */
+  async getPackageManager(): Promise<PackageManager | undefined> {
+    if (Utils.isMacOS()) {
+      return PackageManager.BREW;
+    }
+
+    const $ = getPty();
+    for (const pm of [PackageManager.APT, PackageManager.DNF, PackageManager.YUM, PackageManager.PACMAN]) {
+      const { status } = await $.spawnSafe(`which ${pm}`);
+      if (status === SpawnStatus.SUCCESS) {
+        return pm;
       }
     }
 
     return undefined;
+  },
+
+  /** The `ID` of /etc/os-release, when it is a `LinuxDistro`. Use isArchBased / isDebianBased / isRedhatBased for families. */
+  async getLinuxDistro(): Promise<LinuxDistro | undefined> {
+    return toLinuxDistro(readOsRelease()?.id);
   },
 
   async isUbuntu(): Promise<boolean> {
@@ -502,7 +611,16 @@ Brew can be installed using Codify:
 
   isRedhatBased(): boolean {
     return fsSync.existsSync('/etc/redhat-release');
-  }
+  },
+
+  /** Arch Linux or a distro based on it (Manjaro, EndeavourOS, CachyOS, Garuda...): they all use pacman. */
+  isArchBased(): boolean {
+    if (!Utils.isLinux()) return false;
+    if (fsSync.existsSync('/etc/arch-release')) return true;
+
+    const osRelease = readOsRelease();
+    return osRelease ? isArchFamily(osRelease) : false;
+  },
 };
 
 
