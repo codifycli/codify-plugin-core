@@ -293,7 +293,7 @@ Keys are top level parameter names or typed paths into the config (`a[*]` = ever
 | `key` | arrays of objects | Field(s) identifying an element. Drives stateless filtering, so a changed element is a modify. |
 | `filterInStatelessMode` | arrays, objects | Defaults to true: arrays keep matching elements, objects keep the desired keys. Function or `false` to customize. |
 | `default`, `transformation`, `canModify`, `setting` | top level | Default value, bi-directional input transformation, modify instead of recreate, exclude from the plan. |
-| `versions` | top level, version parameters | Keywords (`current`, `latest`, `lts`) and whether ranges (`>=1.4`) are accepted, and `releases` / `ltsReleases` so plans resolve them to a concrete release. See Version parameters below. |
+| `releases`, `latest`, `exists`, `lts` | top level, version parameters | Optional hooks that let plans look releases up: resolve keywords and ranges, check a release exists, accept `lts`. See Version parameters below. |
 | `stateful`, `order` | top level | Attach a `StatefulParameter`/`ArrayStatefulParameter` and its apply order. Its own `getSettings()` provides defaults. |
 
 ### Version parameters
@@ -304,26 +304,47 @@ A parameter with `type: 'version'` (or a list with `itemType: 'version'`) accept
 - an npm style range: `>=1.4`, `^22`, `22.x`, `>=20 <23`
 - `current`: whatever is installed. Only installs something (the newest LTS release, else the newest release) when
   nothing is
-- `latest` / `lts`: the newest (LTS) release. Rolling: a newer release makes the plan upgrade
+- `latest`: the newest release. Rolling: a newer release makes the plan upgrade
+- `lts`: the newest LTS release, for tools that have them
+
+After refresh, an installed version that fits the config is reported with the config's wording (`>=1.4` for an
+installed 1.10.5), so plans settle and `codify import` keeps the range in the file. Nothing is looked up then.
+
+Four optional hooks let the plan look releases up. Each one is optional and makes the plan do more:
 
 ```typescript
 parameterSettings: {
   version: {
     type: 'version',
-    canModify: true,
-    versions: {
-      keywords: ['current', 'latest'],   // the default; add 'lts' with ltsReleases
-      ranges: true,                      // the default
-      releases: async () => fetchTerraformReleases(),
-    },
+    // Every release. Resolves ranges and partial versions; answers the other questions when their hook is missing
+    releases: async () => Object.keys((await getJson(TERRAFORM_INDEX)).versions),
+    // Optional: the newest release, when the source answers that more cheaply than the whole list
+    latest: async () => newestFromFirstPage(),
+    // Optional: whether one release exists, when the source answers that more cheaply
+    exists: async (version) => (await fetch(`${API}/${version}`)).ok,
   },
 }
+
+// A tool with LTS releases: releases() says which ones, and lts: true turns on the keyword
+nodeVersions: {
+  itemType: 'version',
+  releases: async () => ({ versions: all, lts: ltsOnly }),
+  lts: true,
+},
 ```
 
-After refresh, an installed version that fits the config is reported with the config's wording (`>=1.4` for an
-installed 1.10.5), so plans settle and `codify import` keeps the range in the file. A version that doesn't fit is
-reported as it is, which import then writes. With `releases`, the plan replaces what nothing installed fits with the
-release to install (`>=1.4` → `2.0.0`), so `create` / `modify` / `addItem` only receive release numbers.
+| Hooks | What works |
+|---|---|
+| none | matching only. `latest` installs the newest release once (it's kept like `current`); anything unmet reaches the resource as written |
+| `latest` | `latest` is upgraded and the plan shows the release |
+| `exists` | a release that doesn't exist fails the plan instead of the apply |
+| `releases` | all of the above, plus ranges and partial versions are resolved to a release |
+| `lts` | the `lts` keyword. Without it `lts` fails validation |
+
+`releases` returns the versions, or `{ versions, lts, latest }` when the source marks LTS releases or names its
+latest one (npm's dist-tags). Answers are cached for an hour in `~/.codify/cache/releases`, per resource, parameter and
+identifying parameters. When a lookup fails (offline, or the tool listing the releases isn't installed yet) the plan
+shows the value as written and Codify tries again right before applying it, after `create` for stateful parameters.
 
 Nested settings affect equality, element identity and sensitivity. Defaults, transformations, `canModify` and
 stateful parameters stay on top level parameters.

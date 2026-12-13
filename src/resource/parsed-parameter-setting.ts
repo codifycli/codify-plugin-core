@@ -10,7 +10,7 @@ import {
   tildify,
   untildify
 } from '../utils/functions.js';
-import { isVersionKeyword, versionMatches, VersionKeyword } from '../utils/versions.js';
+import { versionMatches } from '../utils/versions.js';
 import {
   PathSegment,
   formatParameterPath,
@@ -23,6 +23,7 @@ import {
   NestedParameterSetting,
   ParameterSetting,
   ParameterSettingType,
+  VersionHooks,
 } from './resource-settings.js';
 
 type EqualsFn = (desired: unknown, current: unknown) => boolean;
@@ -81,15 +82,14 @@ export interface ParsedParameterSetting {
 export interface ParsedVersionSetting {
   /** A list of versions (nvm's nodeVersions) rather than one (terraform's version). */
   isArray: boolean;
-  /** The resource set `versions`. Only then are keywords and ranges checked when validating. */
+  /** At least one hook is set. Only then are `lts` and the keyword fallbacks handled by Codify. */
   declared: boolean;
-  keywords: VersionKeyword[];
-  ranges: boolean;
-  releases?: (config: any) => Promise<string[]>;
-  ltsReleases?: (config: any) => Promise<string[]>;
+  /** The `lts` keyword is accepted. */
+  hasLts: boolean;
+  hooks: VersionHooks;
 }
 
-const TOP_LEVEL_ONLY_KEYS = ['default', 'transformation', 'canModify', 'setting', 'stateful', 'order', 'primary', 'destroyItems', 'versions'] as const;
+const TOP_LEVEL_ONLY_KEYS = ['default', 'transformation', 'canModify', 'setting', 'stateful', 'order', 'primary', 'destroyItems', 'releases', 'latest', 'exists', 'lts'] as const;
 const VALID_TYPES = new Set<ParameterSettingType>(['any', 'array', 'boolean', 'directory', 'number', 'object', 'string', 'version']);
 
 /**
@@ -356,33 +356,24 @@ function buildVersionSetting(
   const setting = root.setting as ParameterSetting;
   const itemType = setting.itemType ?? root.items?.setting.type;
   const isVersion = isArray ? itemType === 'version' : type === 'version';
+  const hooks: VersionHooks = {
+    releases: setting.releases, latest: setting.latest, exists: setting.exists, lts: setting.lts,
+  };
+  const declared = Object.values(hooks).some((h) => h !== undefined);
 
   if (!isVersion) {
-    if (setting.versions) {
-      throw new Error(`Resource: ${resourceId}. Parameter '${root.path}': versions is only valid on version parameters (type: 'version', or itemType: 'version' for a list)`);
+    if (declared) {
+      throw new Error(`Resource: ${resourceId}. Parameter '${root.path}': releases, latest, exists and lts are only valid on version parameters (type: 'version', or itemType: 'version' for a list)`);
     }
 
     return undefined;
   }
 
-  const keywords = setting.versions?.keywords ?? ['current', 'latest'];
-  const unknown = keywords.filter((k) => !isVersionKeyword(k));
-  if (unknown.length > 0) {
-    throw new Error(`Resource: ${resourceId}. Parameter '${root.path}': unknown version keywords ${unknown.join(', ')}`);
+  if (hooks.lts === true && !hooks.releases) {
+    throw new Error(`Resource: ${resourceId}. Parameter '${root.path}': lts: true reads the LTS releases from releases(), which isn't set`);
   }
 
-  if (keywords.includes('lts') && setting.versions?.releases && !setting.versions.ltsReleases) {
-    throw new Error(`Resource: ${resourceId}. Parameter '${root.path}': the lts keyword needs ltsReleases when releases is set`);
-  }
-
-  return {
-    isArray,
-    declared: setting.versions !== undefined,
-    keywords,
-    ranges: setting.versions?.ranges ?? true,
-    releases: setting.versions?.releases,
-    ltsReleases: setting.versions?.ltsReleases,
-  };
+  return { isArray, declared, hasLts: hooks.lts !== undefined, hooks };
 }
 
 function isArrayStatefulParameter(sp: unknown): boolean {

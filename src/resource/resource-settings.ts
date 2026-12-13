@@ -7,7 +7,6 @@ import { NestedConfigPath } from './parameter-paths.js';
 import { ParsedResourceSettings } from './parsed-resource-settings.js';
 import { RefreshContext } from './resource.js';
 import { Requires } from './requires.js';
-import { VersionKeyword } from '../utils/versions.js';
 
 export interface ExampleConfig extends Record<string, unknown> {
   title: string;
@@ -278,7 +277,7 @@ export type ParameterSettingType =
  * Settings marked *(top level only)* are only allowed on top level parameters. Nested paths (`a[*].b`, `a.*`) may use
  * {@link NestedParameterSetting} options only.
  */
-export interface ParameterSetting<V = any> extends NestedParameterSetting {
+export interface ParameterSetting<V = any> extends NestedParameterSetting, VersionHooks {
   /**
    * One of the optional parameters most people set (ex: `formulae` and `casks` of homebrew, `email` and `username` of
    * git). The CLI asks for them when the resource is applied by name (`codify apply homebrew`), and the user can leave
@@ -342,17 +341,6 @@ export interface ParameterSetting<V = any> extends NestedParameterSetting {
   stateful?: ArrayStatefulParameter<any, any> | StatefulParameter<any, any>;
 
   /**
-   * *(version parameters only: `type: 'version'`, or `itemType: 'version'` for a list)* What the parameter accepts
-   * besides release numbers, and where its releases come from. Every version parameter matches release numbers by
-   * segment (`1.10` is any 1.10.x) whether or not this is set. *(top level only)*
-   *
-   * With `releases`, Codify resolves keywords and ranges to a concrete release before the plan is shown, so the plan
-   * says which version will be installed and `create` / `modify` / `addItem` only ever receive release numbers.
-   * Without it, the resource receives the value as written when nothing installed fits, and has to resolve it itself.
-   */
-  versions?: VersionSettings;
-
-  /**
    * The order multiple stateful parameters should be applied in. The order is applied in ascending order (1, 2, 3...).
    * *(top level only, stateful parameters only)*
    */
@@ -360,28 +348,49 @@ export interface ParameterSetting<V = any> extends NestedParameterSetting {
 }
 
 /**
- * See {@link ParameterSetting.versions}.
+ * What a `releases` hook returns: the release numbers, or an object when the source also says which releases are LTS
+ * or names its latest release.
  */
-export interface VersionSettings<C = any> {
+export type VersionReleases = string[] | {
+  versions: string[];
+  /** The LTS releases. Needed for `lts: true`. Ranges and `current` prefer them. */
+  lts?: string[];
+  /** The release the source calls latest (npm's dist-tags). Otherwise the newest plain release number is used. */
+  latest?: string;
+};
+
+/**
+ * Optional hooks of a version parameter (`type: 'version'`, or a list with `itemType: 'version'`). Every hook is
+ * optional and each one makes Codify do more during the plan instead of leaving it to the resource during apply:
+ *
+ * | Hooks | What works |
+ * |---|---|
+ * | none | matching only: an installed version that fits the config (`1.10`, `>=1.4`, `current`) is no change. `latest` installs once and isn't upgraded. Anything unmet reaches the resource as written |
+ * | `latest` | `latest` is upgraded and the plan shows the release it installs |
+ * | `exists` | a release number that doesn't exist fails the plan instead of the apply |
+ * | `releases` | all of the above, plus ranges and partial versions are resolved to a release |
+ * | `lts` | the `lts` keyword. Without it, `lts` fails validation |
+ *
+ * Results are cached for an hour (in `~/.codify/cache/releases`), per resource, parameter and identifying parameters.
+ * Nothing is fetched when what's installed already fits the config. When a lookup fails (offline, or the tool that
+ * lists the releases isn't installed yet), the plan doesn't fail: the value is resolved again right before it is
+ * applied, and reaches the resource as written if it still can't be.
+ */
+export interface VersionHooks<C = any> {
+  /** Every release that can be installed. Only called to resolve a range or partial version, or when no other hook answers. */
+  releases?: (config: Partial<C>) => Promise<VersionReleases>;
+
+  /** The newest release, when the source answers that more cheaply than the whole list. */
+  latest?: (config: Partial<C>) => Promise<null | string>;
+
+  /** Whether one release exists, when the source answers that more cheaply than the whole list. */
+  exists?: (version: string, config: Partial<C>) => Promise<boolean>;
+
   /**
-   * The keywords the parameter accepts. Defaults to `['current', 'latest']`; add `'lts'` when the tool has long term
-   * support releases (and pass `ltsReleases`).
-   * - `current`: whatever is installed, the newest LTS (else the newest release) when nothing is
-   * - `latest` / `lts`: the newest (LTS) release, upgraded when a newer one comes out
+   * The tool has LTS releases: `true` when `releases` returns them (`{ versions, lts }`), or a hook returning the newest
+   * LTS release. Turns on the `lts` keyword.
    */
-  keywords?: VersionKeyword[];
-
-  /** Whether npm style ranges (`>=1.4`, `^22`, `>=20 <23`) are accepted. Defaults to true. */
-  ranges?: boolean;
-
-  /**
-   * Every release that can be installed, in any order. Called at most once per plan, and only when a keyword or range
-   * has to be resolved or checked (an installed version that fits needs no network). Throw or return [] when offline.
-   */
-  releases?: (config: Partial<C>) => Promise<string[]>;
-
-  /** The long term support releases, for `lts` and to prefer them for `current` and ranges. */
-  ltsReleases?: (config: Partial<C>) => Promise<string[]>;
+  lts?: ((config: Partial<C>) => Promise<null | string>) | true;
 }
 
 /**
