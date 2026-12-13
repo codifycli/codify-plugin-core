@@ -22,7 +22,9 @@ import {
   ResourceSchema,
   SetVerbosityRequestDataSchema,
   ValidateRequestDataSchema,
-  ValidateResponseDataSchema
+  ValidateResponseDataSchema,
+  SuggestRequestDataSchema,
+  SuggestResponseDataSchema,
 } from '@codifycli/schemas';
 import { Ajv, SchemaObject, ValidateFunction } from 'ajv';
 import addFormats from 'ajv-formats';
@@ -101,6 +103,11 @@ const SupportedRequests: Record<string, { handler: (plugin: Plugin, data: any) =
     handler: async (plugin: Plugin, data: any) => plugin.findInstances(data),
     requestValidator: FindInstancesRequestDataSchema,
     responseValidator: FindInstancesResponseDataSchema
+  },
+  'suggest': {
+    handler: async (plugin: Plugin, data: any) => plugin.suggest(data),
+    requestValidator: SuggestRequestDataSchema,
+    responseValidator: SuggestResponseDataSchema
   },
   'plan': {
     handler: async (plugin: Plugin, data: any) => plugin.plan(data),

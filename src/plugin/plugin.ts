@@ -16,7 +16,9 @@ import {
   ResourceJson,
   SetVerbosityRequestData,
   ValidateRequestData,
-  ValidateResponseData
+  ValidateResponseData,
+  SuggestRequestData,
+  SuggestResponseData,
 } from '@codifycli/schemas';
 
 import { ApplyValidationError } from '../common/errors.js';
@@ -124,6 +126,19 @@ export class Plugin {
       request: data,
       result: result ?? [],
     }
+  }
+
+  async suggest(data: SuggestRequestData): Promise<SuggestResponseData> {
+    const controller = this.resourceControllers.get(data.core.type);
+    if (!controller) {
+      return { suggestions: [] };
+    }
+
+    // In the background PTY, like refresh: suggestions may run the tool (nvm ls) and the shell RC is sourced there
+    const suggestions = await ptyLocalStorage.run(this.planPty, () =>
+      controller.suggest(data.parameter, data.query, data.parameters ?? {})
+    );
+    return { suggestions };
   }
 
   async findInstances(data: FindInstancesRequestData): Promise<FindInstancesResponseData> {

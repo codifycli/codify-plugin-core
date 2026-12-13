@@ -257,13 +257,15 @@ export interface ResourceSettings<T extends StringIndexedObject> {
  * transformation) for comparing the current config with the desired config.
  *
  * When omitted, the type is inferred from the schema where possible (`string`, `number`, `boolean`, `array`, `object`).
- * Types that the schema can't express, such as `directory` and `version`, must be declared.
+ * Types that the schema can't express, such as `directory`, `file` and `version`, must be declared. `file` works like
+ * `directory` (`~` and variables expanded, paths compared as paths) and suggests files as well as folders.
  */
 export type ParameterSettingType =
   'any'
   | 'array'
   | 'boolean'
   | 'directory'
+  | 'file'
   | 'number'
   | 'object'
   | 'string'
@@ -296,6 +298,15 @@ export interface ParameterSetting<V = any> extends NestedParameterSetting, Versi
    * with `modify()`. *(top level only)*
    */
   destroyItems?: NonNullable<V> extends readonly unknown[] ? boolean : never;
+
+  /**
+   * Values to suggest while the user writes this parameter (the CLI's prompts, the dashboard's editor when a CLI is
+   * connected). Runs on the user's machine with what they typed and the other parameters being edited. Without it,
+   * version parameters suggest their keywords and the values of the other version parameters, `directory` / `file`
+   * parameters the folders (and files) under what's typed. Return [] when there's nothing to suggest.
+   * *(top level only)*
+   */
+  suggest?: (query: string, parameters: Record<string, unknown>) => Promise<string[]>;
 
   /**
    * Default value for the parameter. If a value is not provided in the config, then this value will be used.
