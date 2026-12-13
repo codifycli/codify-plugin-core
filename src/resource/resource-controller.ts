@@ -13,10 +13,12 @@ import { ParameterChange } from '../plan/change-set.js';
 import { Plan } from '../plan/plan.js';
 import { CreatePlan, DestroyPlan, ModifyPlan } from '../plan/plan-types.js';
 import { ConfigParser } from './config-parser.js';
+import { ParsedParameterSetting } from './parsed-parameter-setting.js';
 import { ParsedResourceSettings } from './parsed-resource-settings.js';
 import { RefreshContext, Resource } from './resource.js';
 import { ResourceSettings } from './resource-settings.js';
 import { currentResourceOs, requiresOn } from './requires.js';
+import { defaultSuggestions } from './suggestions.js';
 import { VersionParameters } from './version-parameters.js';
 
 export class ResourceController<T extends StringIndexedObject> {
@@ -142,6 +144,27 @@ export class ResourceController<T extends StringIndexedObject> {
       resourceName: core.name,
       resourceType: core.type,
       schemaValidationErrors: [],
+    }
+  }
+
+  /**
+   * Values to suggest for `parameter` while the user writes it: the resource's own `suggest`, else the defaults for
+   * its type (paths, versions). Never throws: a failing suggestion is just no suggestion.
+   */
+  async suggest(parameter: string, query: string, parameters: Record<string, unknown> = {}): Promise<string[]> {
+    const settings = this.parsedSettings.parameterSettings as Record<string, ParsedParameterSetting>;
+    const setting = settings[parameter];
+    if (!setting) {
+      return [];
+    }
+
+    try {
+      const values = setting.suggest
+        ? await setting.suggest(query, parameters)
+        : await defaultSuggestions(parameter, setting, query, parameters, settings);
+      return [...new Set(values.filter((v) => typeof v === 'string' && v.length > 0))];
+    } catch {
+      return [];
     }
   }
 

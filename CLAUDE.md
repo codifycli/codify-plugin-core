@@ -174,6 +174,14 @@ Resources are configured via `ResourceSettings<T>` returned by `getSettings()`:
   (`resolveVersionsForApply`, after `create` for stateful parameters). Without any hook, `latest` is kept like
   `current`. Answers are cached for an hour per resource, parameter and identifying parameters (`ReleaseCache`,
   `CODIFY_RELEASE_CACHE_DIR` moves it), and `prefetch` starts `latest` / `lts` lookups before refresh
+- **Suggestions** (`suggest` message from `@codifycli/schemas` 2.2, `Plugin.suggest`, `ResourceController.suggest`,
+  `src/resource/suggestions.ts`): values for a parameter while the user writes it, from their machine (the CLI's
+  prompts, the dashboard's editor when a CLI is connected). `parameterSettings.<name>.suggest(query, parameters)` is the
+  resource's own; without it `directory` / `file` parameters suggest the folders (and files) under what's typed
+  (`src/utils/path-suggestions.ts`: names only, hidden entries once the name starts with a dot, `~` kept) and version
+  parameters the installed versions (a stateful parameter's refresh), the values of the other version parameters and
+  the keywords. Runs in the background PTY like refresh, and never throws. `type: 'file'` works like `directory`
+  (expanded and compared as a path) and suggests files too
 - `parameterSettings.<name>.destroyItems`: the array parameter holds items the resource manages (formulae of homebrew,
   versions of nvm). `codify destroy` asks which items to remove and sends a stateful plan with `desired` = state minus
   those items. The type only allows it on array parameters

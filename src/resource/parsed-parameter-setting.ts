@@ -77,6 +77,12 @@ export interface ParsedParameterSetting {
    * they accept and where their releases come from. See ParameterSetting.versions.
    */
   versions?: ParsedVersionSetting;
+
+  /** The resource's own suggestions. See ParameterSetting.suggest */
+  suggest?: (query: string, parameters: Record<string, unknown>) => Promise<string[]>;
+
+  /** The type of the elements, for arrays. */
+  itemType?: ParameterSettingType;
 }
 
 export interface ParsedVersionSetting {
@@ -89,8 +95,31 @@ export interface ParsedVersionSetting {
   hooks: VersionHooks;
 }
 
-const TOP_LEVEL_ONLY_KEYS = ['default', 'transformation', 'canModify', 'setting', 'stateful', 'order', 'primary', 'destroyItems', 'releases', 'latest', 'exists', 'lts'] as const;
-const VALID_TYPES = new Set<ParameterSettingType>(['any', 'array', 'boolean', 'directory', 'number', 'object', 'string', 'version']);
+const TOP_LEVEL_ONLY_KEYS = ['default', 'transformation', 'canModify', 'setting', 'stateful', 'order', 'primary', 'destroyItems', 'releases', 'latest', 'exists', 'lts', 'suggest'] as const;
+const VALID_TYPES = new Set<ParameterSettingType>(['any', 'array', 'boolean', 'directory', 'file', 'number', 'object', 'string', 'version']);
+
+/** Two paths are the same once `~` and variables are expanded (case-insensitive on macOS). */
+function pathsEqual(a: unknown, b: unknown): boolean {
+  let transformedA = resolvePathWithVariables(untildify(String(a)))
+  let transformedB = resolvePathWithVariables(untildify(String(b)))
+
+  if (transformedA.startsWith('.')) { // Only relative paths start with '.'
+    transformedA = path.resolve(transformedA)
+  }
+
+  if (transformedB.startsWith('.')) { // Only relative paths start with '.'
+    transformedB = path.resolve(transformedB)
+  }
+
+  // macOS has case-insensitive filesystem by default, Linux is case-sensitive
+  const isCaseSensitive = process.platform === 'linux';
+  if (!isCaseSensitive) {
+    transformedA = transformedA.toLowerCase();
+    transformedB = transformedB.toLowerCase();
+  }
+
+  return transformedA === transformedB;
+}
 
 /**
  * The pre-set equality functions used for each {@link ParameterSettingType}. Exported so custom `isEqual` /
@@ -99,27 +128,8 @@ const VALID_TYPES = new Set<ParameterSettingType>(['any', 'array', 'boolean', 'd
  */
 export const ParameterEquals = {
   'boolean': (a: unknown, b: unknown) => Boolean(a) === Boolean(b),
-  'directory'(a: unknown, b: unknown) {
-    let transformedA = resolvePathWithVariables(untildify(String(a)))
-    let transformedB = resolvePathWithVariables(untildify(String(b)))
-
-    if (transformedA.startsWith('.')) { // Only relative paths start with '.'
-      transformedA = path.resolve(transformedA)
-    }
-
-    if (transformedB.startsWith('.')) { // Only relative paths start with '.'
-      transformedB = path.resolve(transformedB)
-    }
-
-    // macOS has case-insensitive filesystem by default, Linux is case-sensitive
-    const isCaseSensitive = process.platform === 'linux';
-    if (!isCaseSensitive) {
-      transformedA = transformedA.toLowerCase();
-      transformedB = transformedB.toLowerCase();
-    }
-
-    return transformedA === transformedB;
-  },
+  'directory': (a: unknown, b: unknown): boolean => pathsEqual(a, b),
+  'file': (a: unknown, b: unknown): boolean => pathsEqual(a, b),
   'number': (a: unknown, b: unknown) => Number(a) === Number(b),
   'object': isObjectsEqual,
   'string': (a: unknown, b: unknown) => String(a) === String(b),
@@ -132,6 +142,16 @@ const ParameterEqualsDefaults: Partial<Record<ParameterSettingType, EqualsFn>> =
 
 const ParameterTransformationDefaults: Partial<Record<ParameterSettingType, InputTransformation>> = {
   'directory': {
+    to: (a: unknown) => resolvePathWithVariables((untildify(String(a)))),
+    from(a: unknown, original) {
+      if (ParameterEquals.directory(a, original)) {
+        return original;
+      }
+
+      return tildify(addVariablesToPath(String(a)))
+    },
+  },
+  'file': {
     to: (a: unknown) => resolvePathWithVariables((untildify(String(a)))),
     from(a: unknown, original) {
       if (ParameterEquals.directory(a, original)) {
@@ -339,6 +359,8 @@ function buildParsedSetting(resourceId: string, name: string, root: SettingNode)
   };
 
   parsed.versions = buildVersionSetting(resourceId, root, type, isArray);
+  parsed.suggest = setting.suggest;
+  parsed.itemType = isArray ? setting.itemType ?? root.items?.setting.type : undefined;
 
   if (setting.stateful) {
     parsed.stateful = new StatefulParameterController(setting.stateful, parsed);

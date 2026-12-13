@@ -286,7 +286,7 @@ Keys are top level parameter names or typed paths into the config (`a[*]` = ever
 
 | Setting | Where | Description |
 |---|---|---|
-| `type` | any | `string`, `number`, `boolean`, `directory`, `version`, `array`, `object`, `any`. Picks the equality (and for `directory`/`string`/`boolean` the input transformation). `array`/`object` are inferred from the schema. |
+| `type` | any | `string`, `number`, `boolean`, `directory`, `file`, `version`, `array`, `object`, `any`. Picks the equality (and for `directory`/`string`/`boolean` the input transformation). `array`/`object` are inferred from the schema. |
 | `isSensitive` | any | Mask in the plan and gate imports. On a nested path only those values are sensitive. |
 | `isEqual` | any | Custom equality. `ParameterEquals.<type>` exposes the built in ones. |
 | `itemType`, `isElementEqual` | arrays | Element type / element equality. Arrays are compared ignoring order. |
@@ -294,6 +294,7 @@ Keys are top level parameter names or typed paths into the config (`a[*]` = ever
 | `filterInStatelessMode` | arrays, objects | Defaults to true: arrays keep matching elements, objects keep the desired keys. Function or `false` to customize. |
 | `default`, `transformation`, `canModify`, `setting` | top level | Default value, bi-directional input transformation, modify instead of recreate, exclude from the plan. |
 | `releases`, `latest`, `exists`, `lts` | top level, version parameters | Optional hooks that let plans look releases up: resolve keywords and ranges, check a release exists, accept `lts`. See Version parameters below. |
+| `suggest` | top level | `(query, parameters) => string[]`: values to suggest while the user writes the parameter (CLI prompts, the dashboard when a CLI is connected). Defaults: folders/files for `directory` / `file`, installed versions, sibling version values and keywords for version parameters. |
 | `stateful`, `order` | top level | Attach a `StatefulParameter`/`ArrayStatefulParameter` and its apply order. Its own `getSettings()` provides defaults. |
 
 ### Version parameters
