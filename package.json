@@ -1,6 +1,6 @@
 {
   "name": "@codifycli/plugin-core",
-  "version": "3.3.0",
+  "version": "3.4.0",
   "description": "TypeScript library for building Codify plugins to manage system resources (applications, CLI tools, settings) through infrastructure-as-code",
   "main": "dist/index.js",
   "typings": "dist/index.d.ts",
@@ -42,6 +42,7 @@
     "lodash.isequal": "^4.5.0",
     "nanoid": "^5.0.9",
     "node-pty": "1.2.0-beta.15",
+    "semver": "^7.7.3",
     "strip-ansi": "^7.1.0",
     "uuid": "^14.0.0",
     "zod": "4.1.13"

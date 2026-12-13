@@ -7,6 +7,7 @@ import { NestedConfigPath } from './parameter-paths.js';
 import { ParsedResourceSettings } from './parsed-resource-settings.js';
 import { RefreshContext } from './resource.js';
 import { Requires } from './requires.js';
+import { VersionKeyword } from '../utils/versions.js';
 
 export interface ExampleConfig extends Record<string, unknown> {
   title: string;
@@ -341,10 +342,46 @@ export interface ParameterSetting<V = any> extends NestedParameterSetting {
   stateful?: ArrayStatefulParameter<any, any> | StatefulParameter<any, any>;
 
   /**
+   * *(version parameters only: `type: 'version'`, or `itemType: 'version'` for a list)* What the parameter accepts
+   * besides release numbers, and where its releases come from. Every version parameter matches release numbers by
+   * segment (`1.10` is any 1.10.x) whether or not this is set. *(top level only)*
+   *
+   * With `releases`, Codify resolves keywords and ranges to a concrete release before the plan is shown, so the plan
+   * says which version will be installed and `create` / `modify` / `addItem` only ever receive release numbers.
+   * Without it, the resource receives the value as written when nothing installed fits, and has to resolve it itself.
+   */
+  versions?: VersionSettings;
+
+  /**
    * The order multiple stateful parameters should be applied in. The order is applied in ascending order (1, 2, 3...).
    * *(top level only, stateful parameters only)*
    */
   order?: number;
+}
+
+/**
+ * See {@link ParameterSetting.versions}.
+ */
+export interface VersionSettings<C = any> {
+  /**
+   * The keywords the parameter accepts. Defaults to `['current', 'latest']`; add `'lts'` when the tool has long term
+   * support releases (and pass `ltsReleases`).
+   * - `current`: whatever is installed, the newest LTS (else the newest release) when nothing is
+   * - `latest` / `lts`: the newest (LTS) release, upgraded when a newer one comes out
+   */
+  keywords?: VersionKeyword[];
+
+  /** Whether npm style ranges (`>=1.4`, `^22`, `>=20 <23`) are accepted. Defaults to true. */
+  ranges?: boolean;
+
+  /**
+   * Every release that can be installed, in any order. Called at most once per plan, and only when a keyword or range
+   * has to be resolved or checked (an installed version that fits needs no network). Throw or return [] when offline.
+   */
+  releases?: (config: Partial<C>) => Promise<string[]>;
+
+  /** The long term support releases, for `lts` and to prefer them for `current` and ranges. */
+  ltsReleases?: (config: Partial<C>) => Promise<string[]>;
 }
 
 /**

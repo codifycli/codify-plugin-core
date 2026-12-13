@@ -17,6 +17,7 @@ import { ParsedResourceSettings } from './parsed-resource-settings.js';
 import { RefreshContext, Resource } from './resource.js';
 import { ResourceSettings } from './resource-settings.js';
 import { currentResourceOs, requiresOn } from './requires.js';
+import { VersionParameters } from './version-parameters.js';
 
 export class ResourceController<T extends StringIndexedObject> {
   readonly resource: Resource<T>
@@ -102,6 +103,18 @@ export class ResourceController<T extends StringIndexedObject> {
           resourceType: core.type,
           schemaValidationErrors: [],
         }
+      }
+    }
+
+    // Keywords and ranges the version parameters don't accept
+    const versionErrors = new VersionParameters(this.parsedSettings.parameterSettings).validate(originalParameters);
+    if (versionErrors.length > 0) {
+      return {
+        customValidationErrorMessage: versionErrors.join('\n'),
+        isValid: false,
+        resourceName: core.name,
+        resourceType: core.type,
+        schemaValidationErrors: [],
       }
     }
 
@@ -205,12 +218,16 @@ export class ResourceController<T extends StringIndexedObject> {
     // Refresh resource parameters. This refreshes the parameters that configure the resource itself
     const currentArray = await this.refreshNonStatefulParameters(allNonStatefulParameters, context);
 
+    const versions = new VersionParameters(this.parsedSettings.parameterSettings);
+
     // Short circuit here. If the resource is non-existent, there's no point checking stateful parameters
     if (currentArray === null
       || currentArray === undefined
       || currentArray.length === 0
       || currentArray.filter(Boolean).length === 0
     ) {
+      // Nothing is installed: the versions to install are resolved now, so the plan shows them
+      await versions.resolve(desired, null, allParameters);
       return Plan.calculate({
         desired,
         currentArray,
@@ -224,10 +241,18 @@ export class ResourceController<T extends StringIndexedObject> {
     // Refresh stateful parameters. These parameters have state external to the resource. Each variation of the
     // current parameters (each array element) is passed into the stateful parameter refresh.
     const statefulCurrentParameters = await this.refreshStatefulParameters(allStatefulParameters, currentArray, allParameters);
+    const mergedCurrentArray = currentArray.map((c, idx) => ({ ...c, ...statefulCurrentParameters[idx] }));
+
+    // Report installed versions with the config's wording where they fit it, then resolve what nothing fits
+    for (const current of mergedCurrentArray) {
+      await versions.label(current, desired, allParameters);
+    }
+
+    await versions.resolve(desired, mergedCurrentArray, allParameters);
 
     return Plan.calculate({
       desired,
-      currentArray: currentArray.map((c, idx) => ({ ...c, ...statefulCurrentParameters[idx] })),
+      currentArray: mergedCurrentArray,
       state,
       core,
       settings: this.parsedSettings,
@@ -367,6 +392,13 @@ export class ResourceController<T extends StringIndexedObject> {
     const statefulCurrentParameters = await this.refreshStatefulParameters(allStatefulParameters, currentParametersArray, allParameters);
     const resultParametersArray = currentParametersArray
       ?.map((r, idx) => ({ ...r, ...statefulCurrentParameters[idx] }))
+
+    // Same labelling as plan, against what the config says (not the refresh defaults): a range or keyword the system
+    // fits is kept, otherwise the installed version is written. An import without a config gets concrete versions.
+    const versions = new VersionParameters(this.parsedSettings.parameterSettings);
+    for (const result of resultParametersArray) {
+      await versions.label(result, context.originalDesiredConfig, allParameters);
+    }
 
     for (const result of resultParametersArray) {
       await this.applyTransformations(result, { original: context.originalDesiredConfig });

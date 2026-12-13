@@ -293,7 +293,37 @@ Keys are top level parameter names or typed paths into the config (`a[*]` = ever
 | `key` | arrays of objects | Field(s) identifying an element. Drives stateless filtering, so a changed element is a modify. |
 | `filterInStatelessMode` | arrays, objects | Defaults to true: arrays keep matching elements, objects keep the desired keys. Function or `false` to customize. |
 | `default`, `transformation`, `canModify`, `setting` | top level | Default value, bi-directional input transformation, modify instead of recreate, exclude from the plan. |
+| `versions` | top level, version parameters | Keywords (`current`, `latest`, `lts`) and whether ranges (`>=1.4`) are accepted, and `releases` / `ltsReleases` so plans resolve them to a concrete release. See Version parameters below. |
 | `stateful`, `order` | top level | Attach a `StatefulParameter`/`ArrayStatefulParameter` and its apply order. Its own `getSettings()` provides defaults. |
+
+### Version parameters
+
+A parameter with `type: 'version'` (or a list with `itemType: 'version'`) accepts:
+
+- a release number, matched segment by segment: `1.10` is any 1.10.x (and never 1.1.x), `1.10.3` exactly that
+- an npm style range: `>=1.4`, `^22`, `22.x`, `>=20 <23`
+- `current`: whatever is installed. Only installs something (the newest LTS release, else the newest release) when
+  nothing is
+- `latest` / `lts`: the newest (LTS) release. Rolling: a newer release makes the plan upgrade
+
+```typescript
+parameterSettings: {
+  version: {
+    type: 'version',
+    canModify: true,
+    versions: {
+      keywords: ['current', 'latest'],   // the default; add 'lts' with ltsReleases
+      ranges: true,                      // the default
+      releases: async () => fetchTerraformReleases(),
+    },
+  },
+}
+```
+
+After refresh, an installed version that fits the config is reported with the config's wording (`>=1.4` for an
+installed 1.10.5), so plans settle and `codify import` keeps the range in the file. A version that doesn't fit is
+reported as it is, which import then writes. With `releases`, the plan replaces what nothing installed fits with the
+release to install (`>=1.4` → `2.0.0`), so `create` / `modify` / `addItem` only receive release numbers.
 
 Nested settings affect equality, element identity and sensitivity. Defaults, transformations, `canModify` and
 stateful parameters stay on top level parameters.

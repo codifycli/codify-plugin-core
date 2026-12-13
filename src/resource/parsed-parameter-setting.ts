@@ -10,6 +10,7 @@ import {
   tildify,
   untildify
 } from '../utils/functions.js';
+import { isVersionKeyword, versionMatches, VersionKeyword } from '../utils/versions.js';
 import {
   PathSegment,
   formatParameterPath,
@@ -69,9 +70,26 @@ export interface ParsedParameterSetting {
 
   stateful?: StatefulParameterController<any, any>;
   order?: number;
+
+  /**
+   * Set for version parameters (`type: 'version'`, or a list with `itemType: 'version'`): the keywords and ranges
+   * they accept and where their releases come from. See ParameterSetting.versions.
+   */
+  versions?: ParsedVersionSetting;
 }
 
-const TOP_LEVEL_ONLY_KEYS = ['default', 'transformation', 'canModify', 'setting', 'stateful', 'order', 'primary', 'destroyItems'] as const;
+export interface ParsedVersionSetting {
+  /** A list of versions (nvm's nodeVersions) rather than one (terraform's version). */
+  isArray: boolean;
+  /** The resource set `versions`. Only then are keywords and ranges checked when validating. */
+  declared: boolean;
+  keywords: VersionKeyword[];
+  ranges: boolean;
+  releases?: (config: any) => Promise<string[]>;
+  ltsReleases?: (config: any) => Promise<string[]>;
+}
+
+const TOP_LEVEL_ONLY_KEYS = ['default', 'transformation', 'canModify', 'setting', 'stateful', 'order', 'primary', 'destroyItems', 'versions'] as const;
 const VALID_TYPES = new Set<ParameterSettingType>(['any', 'array', 'boolean', 'directory', 'number', 'object', 'string', 'version']);
 
 /**
@@ -105,7 +123,9 @@ export const ParameterEquals = {
   'number': (a: unknown, b: unknown) => Number(a) === Number(b),
   'object': isObjectsEqual,
   'string': (a: unknown, b: unknown) => String(a) === String(b),
-  'version': (desired: unknown, current: unknown) => String(current).includes(String(desired)),
+  // Release numbers match by segment (`1.10` is any 1.10.x), ranges by semver, `current` anything. `latest` / `lts`
+  // only match once the controller has labelled the current value with them (it knows the newest release).
+  'version': (desired: unknown, current: unknown) => versionMatches(String(desired), String(current)),
 } satisfies Partial<Record<ParameterSettingType, EqualsFn>>;
 
 const ParameterEqualsDefaults: Partial<Record<ParameterSettingType, EqualsFn>> = ParameterEquals;
@@ -318,11 +338,51 @@ function buildParsedSetting(resourceId: string, name: string, root: SettingNode)
     order: setting.order,
   };
 
+  parsed.versions = buildVersionSetting(resourceId, root, type, isArray);
+
   if (setting.stateful) {
     parsed.stateful = new StatefulParameterController(setting.stateful, parsed);
   }
 
   return parsed;
+}
+
+function buildVersionSetting(
+  resourceId: string,
+  root: SettingNode,
+  type: ParameterSettingType | undefined,
+  isArray: boolean,
+): ParsedVersionSetting | undefined {
+  const setting = root.setting as ParameterSetting;
+  const itemType = setting.itemType ?? root.items?.setting.type;
+  const isVersion = isArray ? itemType === 'version' : type === 'version';
+
+  if (!isVersion) {
+    if (setting.versions) {
+      throw new Error(`Resource: ${resourceId}. Parameter '${root.path}': versions is only valid on version parameters (type: 'version', or itemType: 'version' for a list)`);
+    }
+
+    return undefined;
+  }
+
+  const keywords = setting.versions?.keywords ?? ['current', 'latest'];
+  const unknown = keywords.filter((k) => !isVersionKeyword(k));
+  if (unknown.length > 0) {
+    throw new Error(`Resource: ${resourceId}. Parameter '${root.path}': unknown version keywords ${unknown.join(', ')}`);
+  }
+
+  if (keywords.includes('lts') && setting.versions?.releases && !setting.versions.ltsReleases) {
+    throw new Error(`Resource: ${resourceId}. Parameter '${root.path}': the lts keyword needs ltsReleases when releases is set`);
+  }
+
+  return {
+    isArray,
+    declared: setting.versions !== undefined,
+    keywords,
+    ranges: setting.versions?.ranges ?? true,
+    releases: setting.versions?.releases,
+    ltsReleases: setting.versions?.ltsReleases,
+  };
 }
 
 function isArrayStatefulParameter(sp: unknown): boolean {
