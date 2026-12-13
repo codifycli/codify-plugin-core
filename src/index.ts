@@ -29,6 +29,8 @@ export * from './utils/schema-utils.js'
 export * from './utils/index.js'
 export * from './utils/os-release.js'
 export * from './utils/verbosity-level.js'
+export * from './utils/versions.js'
+export * from './utils/release-cache.js'
 export * from 'zod/v4';
 export * from './utils/shell-escape.js'
 

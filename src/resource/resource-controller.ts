@@ -17,6 +17,7 @@ import { ParsedResourceSettings } from './parsed-resource-settings.js';
 import { RefreshContext, Resource } from './resource.js';
 import { ResourceSettings } from './resource-settings.js';
 import { currentResourceOs, requiresOn } from './requires.js';
+import { VersionParameters } from './version-parameters.js';
 
 export class ResourceController<T extends StringIndexedObject> {
   readonly resource: Resource<T>
@@ -102,6 +103,18 @@ export class ResourceController<T extends StringIndexedObject> {
           resourceType: core.type,
           schemaValidationErrors: [],
         }
+      }
+    }
+
+    // Keywords and ranges the version parameters don't accept
+    const versionErrors = this.versionParameters().validate(originalParameters);
+    if (versionErrors.length > 0) {
+      return {
+        customValidationErrorMessage: versionErrors.join('\n'),
+        isValid: false,
+        resourceName: core.name,
+        resourceType: core.type,
+        schemaValidationErrors: [],
       }
     }
 
@@ -202,6 +215,10 @@ export class ResourceController<T extends StringIndexedObject> {
       allStatefulParameters,
     } = parsedConfig;
 
+    // Lookups the config is sure to need (latest / lts) start now and run while the resource is refreshed
+    const versions = this.versionParameters();
+    versions.prefetch(desired, allParameters);
+
     // Refresh resource parameters. This refreshes the parameters that configure the resource itself
     const currentArray = await this.refreshNonStatefulParameters(allNonStatefulParameters, context);
 
@@ -211,6 +228,8 @@ export class ResourceController<T extends StringIndexedObject> {
       || currentArray.length === 0
       || currentArray.filter(Boolean).length === 0
     ) {
+      // Nothing is installed: the versions to install are resolved now, so the plan shows them
+      await versions.resolve(desired, null, allParameters);
       return Plan.calculate({
         desired,
         currentArray,
@@ -224,10 +243,18 @@ export class ResourceController<T extends StringIndexedObject> {
     // Refresh stateful parameters. These parameters have state external to the resource. Each variation of the
     // current parameters (each array element) is passed into the stateful parameter refresh.
     const statefulCurrentParameters = await this.refreshStatefulParameters(allStatefulParameters, currentArray, allParameters);
+    const mergedCurrentArray = currentArray.map((c, idx) => ({ ...c, ...statefulCurrentParameters[idx] }));
+
+    // Report installed versions with the config's wording where they fit it, then resolve what nothing fits
+    for (const current of mergedCurrentArray) {
+      await versions.label(current, desired, allParameters);
+    }
+
+    await versions.resolve(desired, mergedCurrentArray, allParameters);
 
     return Plan.calculate({
       desired,
-      currentArray: currentArray.map((c, idx) => ({ ...c, ...statefulCurrentParameters[idx] })),
+      currentArray: mergedCurrentArray,
       state,
       core,
       settings: this.parsedSettings,
@@ -368,6 +395,13 @@ export class ResourceController<T extends StringIndexedObject> {
     const resultParametersArray = currentParametersArray
       ?.map((r, idx) => ({ ...r, ...statefulCurrentParameters[idx] }))
 
+    // Same labelling as plan, against what the config says (not the refresh defaults): a range or keyword the system
+    // fits is kept, otherwise the installed version is written. An import without a config gets concrete versions.
+    const versions = this.versionParameters();
+    for (const result of resultParametersArray) {
+      await versions.label(result, context.originalDesiredConfig, allParameters);
+    }
+
     for (const result of resultParametersArray) {
       await this.applyTransformations(result, { original: context.originalDesiredConfig });
       this.removeDefaultValues(result, parameters);
@@ -377,14 +411,44 @@ export class ResourceController<T extends StringIndexedObject> {
   }
 
   private async applyCreate(plan: Plan<T>): Promise<void> {
+    const versions = this.versionParameters();
+    await this.resolveVersionsForApply(versions, plan, plan.changeSet.parameterChanges
+      .filter((pc) => !this.parsedSettings.statefulParameters.has(pc.name)));
     await this.resource.create(plan as CreatePlan<T>);
 
     const statefulParameterChanges = this.getSortedStatefulParameterChanges(plan.changeSet.parameterChanges)
 
     for (const parameterChange of statefulParameterChanges) {
       const statefulParameter = this.parsedSettings.statefulParameters.get(parameterChange.name)!;
+      // Resolved now: the tool listing the releases may have been installed by create() above
+      await this.resolveVersionsForApply(versions, plan, [parameterChange]);
       await statefulParameter.add(parameterChange.newValue, plan);
     }
+  }
+
+  /**
+   * Resolves the version values of `changes` (in place, in the change and in the plan's desired config) that the plan
+   * couldn't, right before they are applied. See VersionParameters.resolveForApply.
+   */
+  private async resolveVersionsForApply(versions: VersionParameters, plan: Plan<T>, changes: Array<ParameterChange<T>>): Promise<void> {
+    const desired = (plan.desiredConfig ?? {}) as Record<string, unknown>;
+    for (const change of changes) {
+      if (change.operation === ParameterOperation.REMOVE || change.operation === ParameterOperation.NOOP) {
+        continue;
+      }
+
+      const resolved = await versions.resolveForApply(change.name as string, change.newValue, change.previousValue, desired);
+      if (resolved !== change.newValue) {
+        change.newValue = resolved;
+        desired[change.name as string] = resolved;
+      }
+    }
+  }
+
+  private versionParameters(): VersionParameters {
+    const { allowMultiple } = this.settings;
+    const identifying = typeof allowMultiple === 'object' ? allowMultiple.identifyingParameters ?? [] : [];
+    return new VersionParameters(this.typeId, this.parsedSettings.parameterSettings, identifying);
   }
 
   private async applyModify(plan: Plan<T>): Promise<void> {
@@ -396,7 +460,9 @@ export class ResourceController<T extends StringIndexedObject> {
     const statelessParameterChanges = parameterChanges
       .filter((pc: ParameterChange<T>) => !this.parsedSettings.statefulParameters.has(pc.name))
 
+    const versions = this.versionParameters();
     for (const pc of statelessParameterChanges) {
+      await this.resolveVersionsForApply(versions, plan, [pc]);
       await this.resource.modify(pc, plan as ModifyPlan<T>);
     }
 
@@ -404,6 +470,7 @@ export class ResourceController<T extends StringIndexedObject> {
 
     for (const parameterChange of statefulParameterChanges) {
       const statefulParameter = this.parsedSettings.statefulParameters.get(parameterChange.name)!;
+      await this.resolveVersionsForApply(versions, plan, [parameterChange]);
 
       switch (parameterChange.operation) {
         case ParameterOperation.ADD: {

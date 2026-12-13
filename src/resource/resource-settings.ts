@@ -277,7 +277,7 @@ export type ParameterSettingType =
  * Settings marked *(top level only)* are only allowed on top level parameters. Nested paths (`a[*].b`, `a.*`) may use
  * {@link NestedParameterSetting} options only.
  */
-export interface ParameterSetting<V = any> extends NestedParameterSetting {
+export interface ParameterSetting<V = any> extends NestedParameterSetting, VersionHooks {
   /**
    * One of the optional parameters most people set (ex: `formulae` and `casks` of homebrew, `email` and `username` of
    * git). The CLI asks for them when the resource is applied by name (`codify apply homebrew`), and the user can leave
@@ -345,6 +345,52 @@ export interface ParameterSetting<V = any> extends NestedParameterSetting {
    * *(top level only, stateful parameters only)*
    */
   order?: number;
+}
+
+/**
+ * What a `releases` hook returns: the release numbers, or an object when the source also says which releases are LTS
+ * or names its latest release.
+ */
+export type VersionReleases = string[] | {
+  versions: string[];
+  /** The LTS releases. Needed for `lts: true`. Ranges and `current` prefer them. */
+  lts?: string[];
+  /** The release the source calls latest (npm's dist-tags). Otherwise the newest plain release number is used. */
+  latest?: string;
+};
+
+/**
+ * Optional hooks of a version parameter (`type: 'version'`, or a list with `itemType: 'version'`). Every hook is
+ * optional and each one makes Codify do more during the plan instead of leaving it to the resource during apply:
+ *
+ * | Hooks | What works |
+ * |---|---|
+ * | none | matching only: an installed version that fits the config (`1.10`, `>=1.4`, `current`) is no change. `latest` installs once and isn't upgraded. Anything unmet reaches the resource as written |
+ * | `latest` | `latest` is upgraded and the plan shows the release it installs |
+ * | `exists` | a release number that doesn't exist fails the plan instead of the apply |
+ * | `releases` | all of the above, plus ranges and partial versions are resolved to a release |
+ * | `lts` | the `lts` keyword. Without it, `lts` fails validation |
+ *
+ * Results are cached for an hour (in `~/.codify/cache/releases`), per resource, parameter and identifying parameters.
+ * Nothing is fetched when what's installed already fits the config. When a lookup fails (offline, or the tool that
+ * lists the releases isn't installed yet), the plan doesn't fail: the value is resolved again right before it is
+ * applied, and reaches the resource as written if it still can't be.
+ */
+export interface VersionHooks<C = any> {
+  /** Every release that can be installed. Only called to resolve a range or partial version, or when no other hook answers. */
+  releases?: (config: Partial<C>) => Promise<VersionReleases>;
+
+  /** The newest release, when the source answers that more cheaply than the whole list. */
+  latest?: (config: Partial<C>) => Promise<null | string>;
+
+  /** Whether one release exists, when the source answers that more cheaply than the whole list. */
+  exists?: (version: string, config: Partial<C>) => Promise<boolean>;
+
+  /**
+   * The tool has LTS releases: `true` when `releases` returns them (`{ versions, lts }`), or a hook returning the newest
+   * LTS release. Turns on the `lts` keyword.
+   */
+  lts?: ((config: Partial<C>) => Promise<null | string>) | true;
 }
 
 /**

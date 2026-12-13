@@ -160,6 +160,20 @@ Resources are configured via `ResourceSettings<T>` returned by `getSettings()`:
 - `parameterSettings.<name>.primary`: one of the optional parameters most people set (top level only; required
   parameters count as primary and can't be marked). The CLI asks for them on `codify apply <type>`; editors show them
   first. Sent as `ResourceDefinition.primaryParameters`
+- **Version parameters** (`type: 'version'`, or a list with `itemType: 'version'`, `src/utils/versions.ts`,
+  `src/resource/version-parameters.ts`, `src/utils/release-cache.ts`): release numbers match by segment (`1.10` is any
+  1.10.x, never 1.1.x), npm style ranges (`>=1.4`, `^22`) with semver, and the keywords `current` (anything installed),
+  `latest` and `lts` (the newest (LTS) release, rolling). Optional hooks on the parameter setting (`releases`,
+  `latest`, `exists`, `lts`) let plans look releases up; `lts` must be set for the `lts` keyword to validate, and
+  `lts: true` needs `releases`. Plan and import share one step after refresh (`VersionParameters.label`): an
+  installed version that fits the config is reported with the config's wording, otherwise as installed. Plan then
+  compares strings and import writes the result (import labels against `context.originalDesiredConfig`, not the
+  refresh defaults). Plan also resolves what nothing installed fits (`resolve`: `latest` from the cheapest hook,
+  ranges and partials from `releases`, preferring LTS) and checks that release numbers to install exist. A lookup that
+  fails never fails the plan: apply resolves it again right before the value reaches the resource
+  (`resolveVersionsForApply`, after `create` for stateful parameters). Without any hook, `latest` is kept like
+  `current`. Answers are cached for an hour per resource, parameter and identifying parameters (`ReleaseCache`,
+  `CODIFY_RELEASE_CACHE_DIR` moves it), and `prefetch` starts `latest` / `lts` lookups before refresh
 - `parameterSettings.<name>.destroyItems`: the array parameter holds items the resource manages (formulae of homebrew,
   versions of nvm). `codify destroy` asks which items to remove and sends a stateful plan with `desired` = state minus
   those items. The type only allows it on array parameters
