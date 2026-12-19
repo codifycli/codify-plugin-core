@@ -6,6 +6,7 @@ import {
   StringIndexedObject,
   ValidateResponseData
 } from '@codifycli/schemas';
+import os from 'node:os';
 import { Ajv, ValidateFunction } from 'ajv';
 import cleanDeep from 'clean-deep';
 
@@ -58,6 +59,20 @@ export class ResourceController<T extends StringIndexedObject> {
 
   async initialize(): Promise<void> {
     return this.resource.initialize();
+  }
+
+  /** The config as the resource receives it: defaults filled in and input transformations applied (a copy) */
+  async normalize(parameters: Partial<T>): Promise<Partial<T>> {
+    const copy = structuredClone(parameters);
+    this.addDefaultValues(copy);
+    await this.applyTransformations(copy);
+    return copy;
+  }
+
+  /** Whether the resource supports the OS this runs on */
+  supportsThisOs(): boolean {
+    const operatingSystems = this.settings.operatingSystems as string[] | undefined;
+    return !operatingSystems || operatingSystems.includes(os.type());
   }
 
   async validate(

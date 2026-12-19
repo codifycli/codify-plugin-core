@@ -4,6 +4,7 @@ import { JSONSchemaType } from 'ajv';
 import { Resource } from '../resource/resource.js';
 import { ResourceController } from '../resource/resource-controller.js';
 import { RequiresByOs, requiresByOs } from '../resource/requires.js';
+import { VirtualResource } from '../resource/virtual-resource.js';
 
 export type ResourceDefinition = InitializeResponseData['resourceDefinitions'][number];
 
@@ -24,7 +25,9 @@ function sensitiveParameters(controller: ResourceController<any>): string[] {
 /** The resource as the initialize response describes it to the CLI. `requires` is the list of this machine's OS. */
 export function resourceDefinition(controller: ResourceController<any>): ResourceDefinition {
   const { destroyMode, destroyItemParameters, primaryParameters } = controller.parsedSettings;
-  const importSettings = controller.settings.import;
+  const virtual = controller.resource instanceof VirtualResource ? controller.resource : null;
+  // A virtual resource is resolved to other resources: those are imported, never it
+  const importSettings = virtual ? { ...controller.settings.import, disabled: true } : controller.settings.import;
 
   return {
     type: controller.typeId,
@@ -43,6 +46,7 @@ export function resourceDefinition(controller: ResourceController<any>): Resourc
         itemParameters: destroyItemParameters.length > 0 ? destroyItemParameters : undefined,
       }
       : undefined,
+    ...(virtual ? { virtual: true, providers: virtual.providerTypes() } : {}),
   };
 }
 

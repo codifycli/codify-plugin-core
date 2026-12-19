@@ -174,6 +174,19 @@ Resources are configured via `ResourceSettings<T>` returned by `getSettings()`:
   (`resolveVersionsForApply`, after `create` for stateful parameters). Without any hook, `latest` is kept like
   `current`. Answers are cached for an hour per resource, parameter and identifying parameters (`ReleaseCache`,
   `CODIFY_RELEASE_CACHE_DIR` moves it), and `prefetch` starts `latest` / `lts` lookups before refresh
+- **Virtual resources** (`resolve` message from `@codifycli/schemas` 2.5, `src/resource/virtual-resource.ts`): a
+  `VirtualResource` (ex: node) installs nothing itself. `providerTypes()` lists the resources of the same plugin it can
+  resolve to (checked by `Plugin.create`); `resolve(config, { intent, declared, providers })` answers what is already
+  `satisfied`, the `resources` to plan instead (merged by the CLI into a declared resource that matches) and `notes`.
+  `providers.plan(type, parameters)` plans a provider's config without applying it (NOOP: it has it, CREATE: not
+  installed). Its schema, validation and suggestions work like any resource's; refresh, create and destroy throw an
+  "update Codify" error for CLIs that don't resolve. The initialize response marks it `virtual` with its `providers`
+  and `import.disabled`. `RuntimeResource` (`src/resource/runtime-resource.ts`) is the helper for runtimes: providers
+  are `{ type, versions, default?, parameters?, accepts?, onlyWhenDeclared? }` (`accepts`: versions it can install,
+  ex: no ranges for mise-tool; `onlyWhenDeclared`: never installed with unless the user declares it), and it resolves to nothing when `probe()` finds a fitting version on
+  PATH, else a declared provider (only the version added, its default left to the user), a provider that has it, one
+  that is installed, then `defaultProvider()`. A destroy resolves to the version in every provider that has it; managers
+  are never removed
 - **Suggestions** (`suggest` message from `@codifycli/schemas` 2.2, `Plugin.suggest`, `ResourceController.suggest`,
   `src/resource/suggestions.ts`): values for a parameter while the user writes it, from their machine (the CLI's
   prompts, the dashboard's editor when a CLI is connected). `parameterSettings.<name>.suggest(query, parameters)` is the
