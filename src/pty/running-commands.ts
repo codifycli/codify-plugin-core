@@ -1,5 +1,7 @@
 import { nanoid } from 'nanoid';
 
+import { killProcessTree } from '../utils/windows.js';
+
 /** Plugin → CLI, no reply: `{ id, command, cwd?, acceptsInput, canStop }` */
 export const COMMAND_STARTED_MESSAGE_CMD = 'command_started';
 /** Plugin → CLI, no reply: `{ id, exitCode }` */
@@ -72,6 +74,18 @@ export function stopPtyCommand(pty: { kill(signal?: string): void; write(data: s
   setTimeout(() => {
     if (!hasExited()) pty.kill('SIGKILL');
   }, 5000).unref();
+}
+
+/**
+ * Windows: Ctrl+C through ConPTY (a CTRL_C_EVENT for the console's programs), then kills the process tree
+ * (`taskkill /T /F`): there are no signals or process groups to hang up.
+ */
+export function stopWindowsPtyCommand(pty: { pid: number; write(data: string): void }, hasExited: () => boolean): void {
+  pty.write('\u0003');
+
+  setTimeout(() => {
+    if (!hasExited()) killProcessTree(pty.pid);
+  }, 2000).unref();
 }
 
 function send(cmd: string, data: Record<string, unknown>): void {

@@ -6,7 +6,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { SequentialPty } from './seqeuntial-pty.js';
 
 // A real interactive bash whose .bashrc prints a greeting: commands must only return their own output
-describe('SequentialPty with a shell that prints on startup', () => {
+// Unix shells (zsh, bash, ls...): the Windows PowerShell pty has its own tests (windows-pty.test.ts)
+describe.skipIf(process.platform === 'win32')('SequentialPty with a shell that prints on startup', () => {
   let home: string;
   const env = { HOME: process.env.HOME, SHELL: process.env.SHELL };
 

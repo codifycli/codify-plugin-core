@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Shell, shellFromPath, Utils } from './index.js';
 
-describe('getShellRcFiles / spawn-flag agreement', () => {
+// Unix shells (zsh, bash, ls...): the Windows PowerShell pty has its own tests (windows-pty.test.ts)
+describe.skipIf(process.platform === 'win32')('getShellRcFiles / spawn-flag agreement', () => {
   const homeDir = os.homedir();
   const originalShell = process.env.SHELL;
 
@@ -54,7 +55,8 @@ describe('getShellRcFiles / spawn-flag agreement', () => {
   });
 });
 
-describe('shell detection', () => {
+// Unix shells (zsh, bash, ls...): the Windows PowerShell pty has its own tests (windows-pty.test.ts)
+describe.skipIf(process.platform === 'win32')('shell detection', () => {
   const homeDir = os.homedir();
   const originalShell = process.env.SHELL;
 

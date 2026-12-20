@@ -11,8 +11,9 @@ import { EventEmitter } from 'node:events';
 import stripAnsi from 'strip-ansi';
 
 import { Shell, Utils } from '../utils/index.js';
+import { POWERSHELL, buildPowerShellScript, isWindows, powerShellArgs } from '../utils/windows.js';
 import { IPty, SpawnError, SpawnOptions, SpawnResult, SpawnStatus } from './index.js';
-import { RunningCommands, stopPtyCommand } from './running-commands.js';
+import { RunningCommands, stopPtyCommand, stopWindowsPtyCommand } from './running-commands.js';
 import { StartupOutputFilter, startupMarker } from './startup-output.js';
 
 EventEmitter.defaultMaxListeners = 1000;
@@ -49,6 +50,10 @@ export class SequentialPty implements IPty {
     // If sudo is required, we must delegate to the main codify process.
     if (options?.stdin || options?.requiresRoot || options?.requiresSudoAskpass) {
       return this.externalSpawn(cmd, options);
+    }
+
+    if (isWindows()) {
+      return this.spawnWindows(cmd, options);
     }
 
     return new Promise((resolve) => {
@@ -139,6 +144,60 @@ export class SequentialPty implements IPty {
         })
       })
     })
+  }
+
+  /**
+   * Windows: the command runs in Windows PowerShell 5.1 inside a ConPTY (`powershell.exe -NoProfile -NonInteractive
+   * -ExecutionPolicy Bypass -EncodedCommand ...`). No profile is loaded, so there is no startup output to drop.
+   * `interactive: true` reloads the environment from the registry first (see RELOAD_ENVIRONMENT).
+   */
+  private async spawnWindows(cmd: string, options?: SpawnOptions): Promise<SpawnResult> {
+    return new Promise((resolve) => {
+      const output: string[] = [];
+      const script = buildPowerShellScript(cmd, { reloadEnvironment: options?.interactive });
+
+      const mPty = pty.spawn(POWERSHELL, powerShellArgs(script), {
+        cols: options?.disableWrapping ? 10_000 : process.stdout.columns ?? 80,
+        cwd: options?.cwd,
+        env: { ...process.env, ...options?.env, TERM_PROGRAM: 'codify' } as Record<string, string>,
+        rows: process.stdout.rows ?? 24,
+      });
+
+      let exited = false;
+      const commandId = RunningCommands.started(cmd, { cwd: options?.cwd }, {
+        stop: () => stopWindowsPtyCommand(mPty, () => exited),
+        write: (data) => mPty.write(data),
+      });
+
+      mPty.onData((data) => {
+        process.stdout.write(data);
+        output.push(data);
+      });
+
+      const resizeListener = () => {
+        const { columns, rows } = process.stdout;
+        mPty.resize(options?.disableWrapping ? 10_000 : columns, rows);
+      }
+
+      process.stdout.on('resize', resizeListener);
+
+      mPty.onExit(({ exitCode }) => {
+        exited = true;
+        process.stdout.off('resize', resizeListener);
+
+        // ConPTY can report the exit before the last output is read: give it a moment
+        setTimeout(() => {
+          RunningCommands.finished(commandId, exitCode);
+          const raw = stripAnsi(output.join('')).replaceAll('\r\n', '\n').replaceAll('\r', '\n').trim();
+
+          resolve({
+            status: exitCode === 0 ? SpawnStatus.SUCCESS : SpawnStatus.ERROR,
+            exitCode,
+            data: raw,
+          });
+        }, 100);
+      });
+    });
   }
 
   async kill(): Promise<{ exitCode: number, signal?: number | undefined }> {
