@@ -19,6 +19,8 @@ import {
   ValidateResponseData,
   SuggestRequestData,
   SuggestResponseData,
+  ResolveRequestData,
+  ResolveResponseData,
 } from '@codifycli/schemas';
 
 import { ApplyValidationError } from '../common/errors.js';
@@ -28,6 +30,7 @@ import { getPty } from '../pty/index.js';
 import { SequentialPty } from '../pty/seqeuntial-pty.js';
 import { Resource } from '../resource/resource.js';
 import { ResourceController } from '../resource/resource-controller.js';
+import { ProviderAccess, VirtualResource } from '../resource/virtual-resource.js';
 import { ptyLocalStorage } from '../utils/pty-local-storage.js';
 import { VerbosityLevel } from '../utils/verbosity-level.js';
 import { IGNORES_SHELL_STARTUP_OUTPUT } from '../pty/startup-output.js';
@@ -63,6 +66,19 @@ export class Plugin {
       const supersededBy = controller.settings.import?.supersededBy;
       if (supersededBy !== undefined && (supersededBy === controller.typeId || !controllersMap.has(supersededBy))) {
         throw new Error(`Resource: ${controller.typeId}. import.supersededBy must be the type of another resource in this plugin. Received: ${supersededBy}`);
+      }
+    }
+
+    for (const controller of controllers) {
+      if (!(controller.resource instanceof VirtualResource)) {
+        continue;
+      }
+
+      for (const type of controller.resource.providerTypes()) {
+        const provider = controllersMap.get(type);
+        if (!provider || provider.resource instanceof VirtualResource) {
+          throw new Error(`Resource: ${controller.typeId}. Its providers must be resources of this plugin that aren't virtual. Received: ${type}`);
+        }
       }
     }
 
@@ -139,6 +155,53 @@ export class Plugin {
       controller.suggest(data.parameter, data.query, data.parameters ?? {})
     );
     return { suggestions };
+  }
+
+  /**
+   * The resources to plan in place of a virtual resource (ex: node resolves to nvm with Node 22 added). Runs in the
+   * background PTY like refresh: resolving refreshes the providers. Nothing is applied.
+   */
+  async resolve(data: ResolveRequestData): Promise<ResolveResponseData> {
+    const { type } = data.resource.core;
+    const controller = this.resourceControllers.get(type);
+    if (!controller || !(controller.resource instanceof VirtualResource)) {
+      throw new Error(`Resource ${type} is not a virtual resource of this plugin and can't be resolved`);
+    }
+
+    const resource = controller.resource as VirtualResource<any>;
+    const providers: ProviderAccess = {
+      supports: (providerType) => {
+        const provider = this.resourceControllers.get(providerType);
+        return Boolean(provider) && !(provider!.resource instanceof VirtualResource) && provider!.supportsThisOs();
+      },
+      plan: async (providerType, parameters) => {
+        const provider = this.resourceControllers.get(providerType);
+        if (!provider || !resource.providerTypes().includes(providerType)) {
+          throw new Error(`${providerType} is not a provider of ${type}`);
+        }
+
+        const plan = await provider.plan({ type: providerType }, structuredClone(parameters), null, false);
+        return {
+          operation: plan.changeSet.operation,
+          current: plan.currentConfig as null | Record<string, unknown>,
+        };
+      },
+    };
+
+    const resolution = await ptyLocalStorage.run(this.planPty, async () => resource.resolve(
+      await controller.normalize(structuredClone(data.resource.parameters)),
+      { intent: data.intent, declared: data.declared, providers },
+    ));
+
+    return {
+      satisfied: resolution.satisfied ?? [],
+      resources: (resolution.resources ?? []).map((r) => ({
+        core: { type: r.type, ...(r.name ? { name: r.name } : {}) },
+        parameters: r.parameters,
+        ...(r.reason ? { reason: r.reason } : {}),
+      })),
+      notes: resolution.notes ?? [],
+    };
   }
 
   async findInstances(data: FindInstancesRequestData): Promise<FindInstancesResponseData> {

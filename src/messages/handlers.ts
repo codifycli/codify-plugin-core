@@ -25,6 +25,8 @@ import {
   ValidateResponseDataSchema,
   SuggestRequestDataSchema,
   SuggestResponseDataSchema,
+  ResolveRequestDataSchema,
+  ResolveResponseDataSchema,
 } from '@codifycli/schemas';
 import { Ajv, SchemaObject, ValidateFunction } from 'ajv';
 import addFormats from 'ajv-formats';
@@ -108,6 +110,11 @@ const SupportedRequests: Record<string, { handler: (plugin: Plugin, data: any) =
     handler: async (plugin: Plugin, data: any) => plugin.suggest(data),
     requestValidator: SuggestRequestDataSchema,
     responseValidator: SuggestResponseDataSchema
+  },
+  'resolve': {
+    handler: async (plugin: Plugin, data: any) => plugin.resolve(data),
+    requestValidator: ResolveRequestDataSchema,
+    responseValidator: ResolveResponseDataSchema
   },
   'plan': {
     handler: async (plugin: Plugin, data: any) => plugin.plan(data),
