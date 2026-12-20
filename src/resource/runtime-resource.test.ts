@@ -6,7 +6,7 @@ import { Plugin } from '../plugin/plugin.js';
 import { ArrayStatefulParameter } from '../stateful-parameter/stateful-parameter.js';
 import { Resource } from './resource.js';
 import { ParameterSetting, ResourceSettings } from './resource-settings.js';
-import { currentVersion, declaredCovers, InstalledRuntime, RuntimeProvider, RuntimeResource } from './runtime-resource.js';
+import { currentVersion, declaredCovers, InstalledRuntime, RuntimeProvider, RuntimeReleases, RuntimeResource } from './runtime-resource.js';
 
 interface ManagerConfig extends StringIndexedObject {
   global?: string;
@@ -18,6 +18,7 @@ interface ManagerConfig extends StringIndexedObject {
 // What each fake manager has installed: null when the manager itself isn't installed
 let installed: Record<string, null | string[]> = {};
 let onPath: InstalledRuntime | null = null;
+let releases: null | RuntimeReleases = null;
 
 class InstalledVersions extends ArrayStatefulParameter<ManagerConfig, string> {
   constructor(private manager: string) {
@@ -101,6 +102,14 @@ class Node extends RuntimeResource<NodeConfig> {
   async probe(): Promise<InstalledRuntime | null> {
     return onPath;
   }
+
+  protected override async releases(): Promise<null | RuntimeReleases> {
+    if (!releases) {
+      throw new Error('offline');
+    }
+
+    return releases;
+  }
 }
 
 function plugin(): Plugin {
@@ -124,6 +133,7 @@ describe('RuntimeResource', () => {
   beforeEach(() => {
     installed = {};
     onPath = null;
+    releases = null;
   });
 
   it('is satisfied by the runtime on PATH, whatever installed it', async () => {
@@ -223,6 +233,38 @@ describe('RuntimeResource', () => {
     const result = await resolve({ version: 'lts' });
     expect(result.satisfied).toEqual([]);
     expect(result.resources[0].core.type).toBe('nvm');
+  });
+
+  it('is satisfied by the runtime on PATH when it is the release a rolling keyword points to', async () => {
+    onPath = { version: '26.15.1', path: '~/.local/share/mise/installs/node/26.15.1/bin/node' };
+    installed = { nvm: [] };
+    releases = { latest: '26.15.1', lts: '24.12.0' };
+
+    expect((await resolve({ version: 'latest' })).satisfied)
+      .toEqual([{ item: 'node', by: '26.15.1 (~/.local/share/mise/installs/node/26.15.1/bin/node), the latest release' }]);
+    // Not the lts release: installed with nvm
+    expect((await resolve({ version: 'lts' })).resources[0].core.type).toBe('nvm');
+  });
+
+  it('is satisfied when any provider, even one used only when declared, has the release', async () => {
+    onPath = { version: '24.1.0' };
+    installed = { nvm: ['24.1.0'], 'mise-tool': ['26.15.1'] };
+    releases = { latest: '26.15.1' };
+
+    const result = await resolve({ version: 'latest' });
+    expect(result.satisfied).toEqual([{ item: 'node', by: '26.15.1, the latest release (mise-tool)' }]);
+    expect(result.resources).toEqual([]);
+    expect(result.notes).toEqual(['node 26.15.1 (latest) is installed with mise-tool, but node on PATH is 24.1.0.']);
+  });
+
+  it('installs a rolling keyword when the newest release isn\'t installed', async () => {
+    onPath = { version: '26.14.0' };
+    installed = { nvm: ['26.14.0'] };
+    releases = { latest: '26.15.1' };
+
+    const result = await resolve({ version: 'latest' });
+    expect(result.satisfied).toEqual([]);
+    expect(result.resources[0].parameters).toMatchObject({ nodeVersions: ['latest'] });
   });
 
   it('resolves a destroy to every provider that has the version', async () => {
