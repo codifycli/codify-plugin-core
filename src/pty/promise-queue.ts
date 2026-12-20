@@ -31,3 +31,33 @@ export class PromiseQueue {
     return result;
   }
 }
+
+/** Runs at most `limit` functions at a time; the others wait in order. */
+export class ConcurrencyLimit {
+  private running = 0;
+  private readonly waiting: Array<() => void> = [];
+
+  constructor(private readonly limit: number) {}
+
+  async run<T>(fn: () => Promise<T>): Promise<T> {
+    if (this.running >= this.limit) {
+      // The slot is handed over by the function that finishes (running stays the same)
+      await new Promise<void>((resolve) => {
+        this.waiting.push(resolve);
+      });
+    } else {
+      this.running++;
+    }
+
+    try {
+      return await fn();
+    } finally {
+      const next = this.waiting.shift();
+      if (next) {
+        next();
+      } else {
+        this.running--;
+      }
+    }
+  }
+}

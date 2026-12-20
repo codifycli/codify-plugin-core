@@ -3,8 +3,11 @@ import * as fsSync from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import { requestReboot } from '../messages/reboot-request.js';
 import { getPty, SpawnResult, SpawnStatus } from '../pty/index.js';
 import { OS_RELEASE_PATHS, OsRelease, isArchFamily, parseOsRelease, toLinuxDistro } from './os-release.js';
+import { getWindowsPowerShellProfile, isSamePathEntry, isWindows, splitPathList, toUnsignedExitCode } from './windows.js';
+import { wingetIds, wingetInstallCommand, wingetInstallOutcome, wingetUninstallCommand, wingetUninstallOutcome } from './winget.js';
 
 export function isDebug(): boolean {
   return process.env.DEBUG != null && process.env.DEBUG.includes('codify'); // TODO: replace with debug library
@@ -17,6 +20,8 @@ export enum Shell {
   KSH = 'ksh',
   CSH = 'csh',
   FISH = 'fish',
+  /** Windows PowerShell 5.1, the shell of Codify's commands on Windows */
+  POWERSHELL = 'powershell',
 }
 
 const SHELLS_BY_NAME: Record<string, Shell> = {
@@ -58,6 +63,8 @@ export enum PackageManager {
   DNF = 'dnf',
   YUM = 'yum',
   PACMAN = 'pacman',
+  /** Windows: winget (App Installer). Package names are winget ids (ex: `Git.Git`) */
+  WINGET = 'winget',
 }
 
 export interface BasePkgMgrOptions {
@@ -86,7 +93,10 @@ export interface PacmanOptions extends BasePkgMgrOptions {
   sync?: boolean;
 }
 
+export interface WingetOptions extends BasePkgMgrOptions {}
+
 export type PkgMgrOptionsMap = {
+  [PackageManager.WINGET]?: WingetOptions;
   [PackageManager.BREW]?: BrewOptions;
   [PackageManager.APT]?: AptOptions;
   [PackageManager.DNF]?: DnfOptions;
@@ -109,6 +119,10 @@ function isPacmanLocked(data: string): boolean {
  * system can break it. So the first install of a run upgrades the system (`-Syu`) and later ones only install.
  */
 let pacmanUpgraded = false;
+
+function toHex(exitCode: number): string {
+  return toUnsignedExitCode(exitCode).toString(16).toUpperCase();
+}
 
 function readOsRelease(): OsRelease | undefined {
   for (const candidate of OS_RELEASE_PATHS) {
@@ -150,8 +164,18 @@ export const Utils = {
     return os.platform() === 'linux';
   },
 
+  isWindows(): boolean {
+    return isWindows();
+  },
+
   async isArmArch(): Promise<boolean> {
     const $ = getPty();
+    if (isWindows()) {
+      // The processor, not this process (an x64 Node runs emulated on ARM). Architecture 12 is ARM64
+      const query = await $.spawnSafe('(Get-CimInstance Win32_Processor | Select-Object -First 1).Architecture');
+      return query.data.trim() === '12';
+    }
+
     if (!Utils.isMacOS()) {
       // On Linux, check uname -m
       const query = await $.spawn('uname -m');
@@ -179,6 +203,10 @@ export const Utils = {
   },
 
   getShell(): Shell | undefined {
+    if (isWindows()) {
+      return Shell.POWERSHELL;
+    }
+
     return shellFromPath(process.env.SHELL || os.userInfo().shell || '');
   },
 
@@ -193,6 +221,10 @@ export const Utils = {
    * shell regardless of how Codify was started.
    */
   getDefaultShell(): string {
+    if (isWindows()) {
+      return 'powershell.exe';
+    }
+
     return process.env.SHELL || os.userInfo().shell || '/bin/zsh';
   },
 
@@ -210,6 +242,10 @@ export const Utils = {
    * `FileUtils.addToShellRc()` become invisible to later interactive spawns.
    */
   needsLoginShell(): boolean {
+    if (isWindows()) {
+      return false;
+    }
+
     return !process.env.SHELL;
   },
 
@@ -217,7 +253,15 @@ export const Utils = {
     return this.getShellRcFiles()[0];
   },
 
+  /**
+   * The shell's startup files. On Windows, the profile Windows PowerShell 5.1 loads in every host
+   * (`$PROFILE.CurrentUserAllHosts`, asked from PowerShell). FileUtils.addToShellRc also writes PowerShell 7's.
+   */
   getShellRcFiles(): string[] {
+    if (isWindows()) {
+      return [getWindowsPowerShellProfile()];
+    }
+
     const shell = shellFromPath(process.env.SHELL || os.userInfo().shell || '');
     const homeDir = os.homedir();
 
@@ -282,6 +326,11 @@ export const Utils = {
 
   async isDirectoryOnPath(directory: string): Promise<boolean> {
     const $ = getPty();
+    if (isWindows()) {
+      const { data } = await $.spawn('$env:Path', { interactive: true });
+      return splitPathList(data.replaceAll('\n', '')).some((entry) => isSamePathEntry(entry, directory));
+    }
+
     const { data: pathQuery } = await $.spawn('echo $PATH', { interactive: true });
     const lines = pathQuery.split(':');
     return lines.includes(directory);
@@ -303,6 +352,15 @@ Brew can be installed using Codify:
     }
   },
 
+  /** Throws if winget isn't installed (it comes with App Installer, on every Windows 10 1809+ and 11). */
+  async assertWingetInstalled(action?: string): Promise<void> {
+    const $ = getPty();
+    const check = await $.spawnSafe('Get-Command winget -ErrorAction Stop | Out-Null', { interactive: true });
+    if (check.status === SpawnStatus.ERROR) {
+      throw new Error(`winget is not installed. Cannot ${action ?? 'continue'} without it. Install App Installer from the Microsoft Store to get winget.`);
+    }
+  },
+
   /**
    * Installs a package via the system package manager. Auto-detects the PM from the OS unless
    * forcePackageManager is specified. Per-PM options (flags, cask, etc.) can be passed via the
@@ -314,6 +372,24 @@ Brew can be installed using Codify:
     forcePackageManager?: PackageManager,
   ): Promise<void> {
     const $ = getPty();
+
+    if (forcePackageManager === PackageManager.WINGET || (!forcePackageManager && isWindows())) {
+      await Utils.assertWingetInstalled(`install ${packageName}`);
+      const wingetOpts = options?.[PackageManager.WINGET];
+      for (const id of wingetIds(packageNameFor(PackageManager.WINGET, packageName, options))) {
+        const result = await $.spawnSafe(wingetInstallCommand(id, wingetOpts?.flags), { interactive: true });
+        const outcome = wingetInstallOutcome(result.exitCode);
+        if (outcome === 'error') {
+          throw new Error(`Failed to install ${id} with winget (exit code 0x${toHex(result.exitCode)}):\n${result.data}`);
+        }
+
+        if (outcome === 'rebootRequired') {
+          requestReboot(`${id} was installed and needs a restart to finish.`);
+        }
+      }
+
+      return;
+    }
 
     const useBrew = forcePackageManager === PackageManager.BREW || (!forcePackageManager && Utils.isMacOS());
     if (useBrew) {
@@ -465,7 +541,7 @@ Brew can be installed using Codify:
       }
     }
 
-    throw new Error(`Unable to install ${packageName}: no supported package manager was found${forcePackageManager ? ` (${forcePackageManager} is not installed)` : ''}. Codify installs packages with Homebrew on macOS and apt, dnf, yum or pacman on Linux.`);
+    throw new Error(`Unable to install ${packageName}: no supported package manager was found${forcePackageManager ? ` (${forcePackageManager} is not installed)` : ''}. Codify installs packages with Homebrew on macOS, apt, dnf, yum or pacman on Linux and winget on Windows.`);
   },
 
   async uninstallViaPkgMgr(
@@ -474,6 +550,25 @@ Brew can be installed using Codify:
     forcePackageManager?: PackageManager,
   ): Promise<boolean> {
     const $ = getPty();
+
+    if (forcePackageManager === PackageManager.WINGET || (!forcePackageManager && isWindows())) {
+      await Utils.assertWingetInstalled(`uninstall ${packageName}`);
+      const wingetOpts = options?.[PackageManager.WINGET];
+      let success = true;
+      for (const id of wingetIds(packageNameFor(PackageManager.WINGET, packageName, options))) {
+        const result = await $.spawnSafe(wingetUninstallCommand(id, wingetOpts?.flags), { interactive: true });
+        const outcome = wingetUninstallOutcome(result.exitCode);
+        if (outcome === 'error') {
+          success = false;
+        }
+
+        if (outcome === 'rebootRequired') {
+          requestReboot(`${id} was uninstalled and needs a restart to finish.`);
+        }
+      }
+
+      return success;
+    }
 
     const useBrew = forcePackageManager === PackageManager.BREW || (!forcePackageManager && Utils.isMacOS());
     if (useBrew) {
@@ -572,6 +667,11 @@ Brew can be installed using Codify:
     }
 
     const $ = getPty();
+    if (isWindows()) {
+      const { status } = await $.spawnSafe('Get-Command winget -ErrorAction Stop | Out-Null', { interactive: true });
+      return status === SpawnStatus.SUCCESS ? PackageManager.WINGET : undefined;
+    }
+
     for (const pm of [PackageManager.APT, PackageManager.DNF, PackageManager.YUM, PackageManager.PACMAN]) {
       const { status } = await $.spawnSafe(`which ${pm}`);
       if (status === SpawnStatus.SUCCESS) {

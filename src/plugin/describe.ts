@@ -6,7 +6,17 @@ import { ResourceController } from '../resource/resource-controller.js';
 import { RequiresByOs, requiresByOs } from '../resource/requires.js';
 import { VirtualResource } from '../resource/virtual-resource.js';
 
-export type ResourceDefinition = InitializeResponseData['resourceDefinitions'][number];
+/**
+ * A resource in the initialize response. `requiresByOs` is added here until `@codifycli/schemas` 2.7 is published (the
+ * response allows extra fields).
+ */
+export type ResourceDefinition = InitializeResponseData['resourceDefinitions'][number] & {
+  /**
+   * What the resource requires on each OS it supports, also OSes other than the one the plugin runs on. The CLI on
+   * Windows uses it to add required resources for WSL before WSL can answer.
+   */
+  requiresByOs?: RequiresByOs;
+};
 
 /**
  * Sensitive parameters as sent to the CLI. A sensitive resource without sensitive parameters gets '*': the import
@@ -22,7 +32,10 @@ function sensitiveParameters(controller: ResourceController<any>): string[] {
   return parameters;
 }
 
-/** The resource as the initialize response describes it to the CLI. `requires` is the list of this machine's OS. */
+/**
+ * The resource as the initialize response describes it to the CLI. `requires` is the list of this machine's OS,
+ * `requiresByOs` the lists of every OS it supports.
+ */
 export function resourceDefinition(controller: ResourceController<any>): ResourceDefinition {
   const { destroyMode, destroyItemParameters, primaryParameters } = controller.parsedSettings;
   const virtual = controller.resource instanceof VirtualResource ? controller.resource : null;
@@ -32,6 +45,7 @@ export function resourceDefinition(controller: ResourceController<any>): Resourc
     type: controller.typeId,
     dependencies: controller.dependencies,
     requires: controller.requires,
+    requiresByOs: requiresByOs(controller.settings.requires, controller.settings.operatingSystems),
     sensitiveParameters: sensitiveParameters(controller),
     operatingSystems: controller.settings.operatingSystems,
     linuxDistros: controller.settings.linuxDistros,

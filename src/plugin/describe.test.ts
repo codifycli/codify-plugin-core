@@ -44,4 +44,15 @@ describe('describeResources', () => {
       vi.restoreAllMocks();
     }
   });
+
+  it('gives the CLI the requires of every OS in the definition', () => {
+    vi.spyOn(os, 'type').mockReturnValue('Windows_NT');
+    try {
+      const [description] = describeResources('test', [new BrewTool()]);
+      expect(description.definition.requires).toEqual([]);
+      expect(description.definition.requiresByOs).toEqual({ macOS: ['homebrew'], linux: ['curl'] });
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
 });
