@@ -69,6 +69,19 @@ export abstract class RuntimeResource<T extends RuntimeConfig> extends VirtualRe
     return this.runtimeProviders().map((p) => p.type);
   }
 
+  /**
+   * The runtime on PATH, for import and refresh: the version you run now. A declared version it still fits is kept
+   * (`>=20`, `lts`, `current`), a release that it doesn't fit becomes the one on PATH with as many parts (`20` → `24`).
+   */
+  override async current(config: Partial<T>): Promise<null | Partial<T>> {
+    const onPath = await this.probe().catch(() => null);
+    if (!onPath) {
+      return null;
+    }
+
+    return { version: currentVersion(config.version, onPath.version) } as Partial<T>;
+  }
+
   async resolve(config: Partial<T>, context: ResolveContext): Promise<Resolution> {
     const version = config.version ?? 'current';
     const providers = this.runtimeProviders().filter((p) => context.providers.supports(p.type));
@@ -225,6 +238,25 @@ export abstract class RuntimeResource<T extends RuntimeConfig> extends VirtualRe
 
 function accepts(provider: RuntimeProvider, version: string): boolean {
   return provider.accepts?.(version) ?? true;
+}
+
+/** What import and refresh report for a declared version, given the version on PATH */
+export function currentVersion(declared: string | undefined, installed: string): string {
+  if (declared === undefined) {
+    return installed;
+  }
+
+  // lts and latest need release lookups to check: kept, like current, while something is installed
+  if (isVersionKeyword(declared) || versionMatches(declared, installed)) {
+    return declared;
+  }
+
+  if (isNumericVersion(declared)) {
+    const parts = declared.replace(/^v/, '').split('.').length;
+    return installed.replace(/^v/, '').split('.').slice(0, parts).join('.');
+  }
+
+  return installed;
 }
 
 function isRolling(version: string): boolean {

@@ -6,7 +6,7 @@ import { Plugin } from '../plugin/plugin.js';
 import { ArrayStatefulParameter } from '../stateful-parameter/stateful-parameter.js';
 import { Resource } from './resource.js';
 import { ParameterSetting, ResourceSettings } from './resource-settings.js';
-import { declaredCovers, InstalledRuntime, RuntimeProvider, RuntimeResource } from './runtime-resource.js';
+import { currentVersion, declaredCovers, InstalledRuntime, RuntimeProvider, RuntimeResource } from './runtime-resource.js';
 
 interface ManagerConfig extends StringIndexedObject {
   global?: string;
@@ -243,14 +243,27 @@ describe('RuntimeResource', () => {
     expect(result.notes).toEqual(['node 22.12.0 (/usr/bin/node) wasn\'t installed with nvm, fnm, mise-tool and is left alone.']);
   });
 
-  it('describes itself as virtual with its providers, and can\'t be imported', () => {
+  it('describes itself as virtual with its providers', () => {
     const controller = plugin().resourceControllers.get('node')!;
-    expect(resourceDefinition(controller)).toMatchObject({
-      type: 'node',
-      virtual: true,
-      providers: ['nvm', 'fnm', 'mise-tool'],
-      import: { disabled: true },
-    });
+    const definition = resourceDefinition(controller);
+    expect(definition).toMatchObject({ type: 'node', virtual: true, providers: ['nvm', 'fnm', 'mise-tool'] });
+    expect(definition.import).toBeUndefined();
+  });
+
+  it('imports and refreshes the runtime on PATH', async () => {
+    onPath = { version: '24.1.0', path: '/opt/homebrew/bin/node' };
+    installed = { nvm: ['20.11.1'] };
+    const importNode = async (parameters: Record<string, unknown>) =>
+      (await plugin().import({ core: { type: 'node' }, parameters })).result.map((r) => r.parameters);
+
+    expect(await importNode({})).toEqual([{ version: '24.1.0' }]);
+    // A refresh writes the version you run now, keeping the declared wording when it still fits
+    expect(await importNode({ version: '20' })).toEqual([{ version: '24' }]);
+    expect(await importNode({ version: '>=20' })).toEqual([{ version: '>=20' }]);
+    expect(await importNode({ version: 'lts' })).toEqual([{ version: 'lts' }]);
+
+    onPath = null;
+    expect(await importNode({ version: '20' })).toEqual([]);
   });
 
   it('asks to update Codify when it is planned', async () => {
@@ -265,6 +278,18 @@ describe('RuntimeResource', () => {
   it('can\'t resolve a resource that isn\'t virtual', async () => {
     await expect(plugin().resolve({ resource: { core: { type: 'nvm' }, parameters: {} }, intent: 'apply', declared: [] }))
       .rejects.toThrow(/not a virtual resource/);
+  });
+});
+
+describe('currentVersion', () => {
+  it('keeps the declared wording while it fits, else writes the installed version with as many parts', () => {
+    expect(currentVersion(undefined, '24.1.0')).toBe('24.1.0');
+    expect(currentVersion('24', '24.1.0')).toBe('24');
+    expect(currentVersion('current', '24.1.0')).toBe('current');
+    expect(currentVersion('latest', '24.1.0')).toBe('latest');
+    expect(currentVersion('20', '24.1.0')).toBe('24');
+    expect(currentVersion('20.11', '24.1.0')).toBe('24.1');
+    expect(currentVersion('^20', '24.1.0')).toBe('24.1.0');
   });
 });
 

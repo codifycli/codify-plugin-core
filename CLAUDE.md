@@ -179,9 +179,10 @@ Resources are configured via `ResourceSettings<T>` returned by `getSettings()`:
   resolve to (checked by `Plugin.create`); `resolve(config, { intent, declared, providers })` answers what is already
   `satisfied`, the `resources` to plan instead (merged by the CLI into a declared resource that matches) and `notes`.
   `providers.plan(type, parameters)` plans a provider's config without applying it (NOOP: it has it, CREATE: not
-  installed). Its schema, validation and suggestions work like any resource's; refresh, create and destroy throw an
-  "update Codify" error for CLIs that don't resolve. The initialize response marks it `virtual` with its `providers`
-  and `import.disabled`. `RuntimeResource` (`src/resource/runtime-resource.ts`) is the helper for runtimes: providers
+  installed). Its schema, validation and suggestions work like any resource's. Import and refresh call `current(config)`
+  (what the machine has); a plan, create or destroy throws an "update Codify" error for CLIs that don't resolve. The
+  initialize response marks it `virtual` with its `providers`. `RuntimeResource.current` reports the runtime on PATH
+  (`currentVersion`: a declared version it fits is kept, else the one on PATH with as many parts, `20` → `24`). `RuntimeResource` (`src/resource/runtime-resource.ts`) is the helper for runtimes: providers
   are `{ type, versions, default?, parameters?, accepts?, onlyWhenDeclared? }` (`accepts`: versions it can install,
   ex: no ranges for mise-tool; `onlyWhenDeclared`: never installed with unless the user declares it), and it resolves to nothing when `probe()` finds a fitting version on
   PATH, else a declared provider (only the version added, its default left to the user), a provider that has it, one

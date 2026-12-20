@@ -26,8 +26,7 @@ function sensitiveParameters(controller: ResourceController<any>): string[] {
 export function resourceDefinition(controller: ResourceController<any>): ResourceDefinition {
   const { destroyMode, destroyItemParameters, primaryParameters } = controller.parsedSettings;
   const virtual = controller.resource instanceof VirtualResource ? controller.resource : null;
-  // A virtual resource is resolved to other resources: those are imported, never it
-  const importSettings = virtual ? { ...controller.settings.import, disabled: true } : controller.settings.import;
+  const importSettings = controller.settings.import;
 
   return {
     type: controller.typeId,

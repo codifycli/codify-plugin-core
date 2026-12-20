@@ -1,7 +1,7 @@
 import { ResourceJson, ResourceOperation, StringIndexedObject } from '@codifycli/schemas';
 
 import { CreatePlan, DestroyPlan } from '../plan/plan-types.js';
-import { Resource } from './resource.js';
+import { RefreshContext, Resource } from './resource.js';
 
 /** What a virtual resource expands into. See {@link VirtualResource.resolve}. */
 export interface Resolution {
@@ -46,8 +46,9 @@ export interface ResolveContext {
  * the user has or the default one (ex: nvm with Node 22 added). Those resources are planned, applied and shown like any
  * other, so a virtual resource only decides.
  *
- * Its schema, validation, suggestions and registry metadata work like any resource's. It is never refreshed, planned or
- * applied: a CLI that doesn't know virtual resources gets an error asking to update it.
+ * Its schema, validation, suggestions and registry metadata work like any resource's. Import and refresh report what is
+ * on the machine ({@link current}). It is never planned or applied: a CLI that doesn't know virtual resources gets an
+ * error asking to update it.
  */
 export abstract class VirtualResource<T extends StringIndexedObject> extends Resource<T> {
   /**
@@ -59,8 +60,21 @@ export abstract class VirtualResource<T extends StringIndexedObject> extends Res
   /** The resources to plan in place of this one, for `config` on this machine. Runs in the background PTY like refresh. */
   abstract resolve(config: Partial<T>, context: ResolveContext): Promise<Resolution>;
 
-  async refresh(): Promise<null> {
-    throw new Error(this.updateCliMessage());
+  /**
+   * What the machine has, for `codify import` and `codify refresh` (ex: { version: '24.1.0' }), or null when it has
+   * nothing. `config` is the declared config, to keep its wording where it still fits.
+   */
+  async current(_config: Partial<T>): Promise<null | Partial<T>> {
+    return null;
+  }
+
+  async refresh(parameters: Partial<T>, context: RefreshContext<T>): Promise<null | Partial<T>> {
+    // Only import and refresh: plans go through resolve
+    if (context.commandType !== 'import') {
+      throw new Error(this.updateCliMessage());
+    }
+
+    return this.current(context.originalDesiredConfig ?? parameters);
   }
 
   async create(_plan: CreatePlan<T>): Promise<void> {
