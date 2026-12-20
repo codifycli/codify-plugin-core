@@ -14,6 +14,21 @@ export interface Resolution {
   resources?: Array<{ type: string; name?: string; parameters: Record<string, unknown>; reason?: string }>;
   /** Shown as plan warnings */
   notes?: string[];
+  /**
+   * Destroy only: everything the resources can remove, so the user chooses (ex: every Node.js version in nvm and mise).
+   * Put the selected items in `resources` too: CLIs that don't ask remove those.
+   */
+  choices?: Array<{
+    type: string;
+    name?: string;
+    /** The resource without its items (ex: { tool: 'node' } for mise-tool) */
+    parameters: Record<string, unknown>;
+    /** The parameter that lists the items (ex: nodeVersions) */
+    parameter: string;
+    items: Array<{ label?: string; selected: boolean; value: string }>;
+  }>;
+  /** Destroy only: installs that can't be removed (ex: Node.js from apt), so the user knows they stay */
+  unmanaged?: Array<{ label: string }>;
 }
 
 /** What planning a provider's config would do, without applying anything. */

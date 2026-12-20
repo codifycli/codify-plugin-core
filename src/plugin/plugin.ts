@@ -210,6 +210,14 @@ export class Plugin {
         ...(r.reason ? { reason: r.reason } : {}),
       })),
       notes: resolution.notes ?? [],
+      ...(resolution.choices ? {
+        choices: resolution.choices.map((c) => ({
+          resource: { core: { type: c.type, ...(c.name ? { name: c.name } : {}) }, parameters: c.parameters },
+          parameter: c.parameter,
+          items: c.items.map((i) => ({ value: i.value, selected: i.selected, ...(i.label ? { label: i.label } : {}) })),
+        })),
+      } : {}),
+      ...(resolution.unmanaged ? { unmanaged: resolution.unmanaged } : {}),
     };
   }
 

@@ -174,7 +174,7 @@ Resources are configured via `ResourceSettings<T>` returned by `getSettings()`:
   (`resolveVersionsForApply`, after `create` for stateful parameters). Without any hook, `latest` is kept like
   `current`. Answers are cached for an hour per resource, parameter and identifying parameters (`ReleaseCache`,
   `CODIFY_RELEASE_CACHE_DIR` moves it), and `prefetch` starts `latest` / `lts` lookups before refresh
-- **Virtual resources** (`resolve` message from `@codifycli/schemas` 2.5, `src/resource/virtual-resource.ts`): a
+- **Virtual resources** (`resolve` message from `@codifycli/schemas` 2.5, destroy `choices` 2.6, `src/resource/virtual-resource.ts`): a
   `VirtualResource` (ex: node) installs nothing itself. `providerTypes()` lists the resources of the same plugin it can
   resolve to (checked by `Plugin.create`); `resolve(config, { intent, declared, providers })` answers what is already
   `satisfied`, the `resources` to plan instead (merged by the CLI into a declared resource that matches) and `notes`.
@@ -190,9 +190,11 @@ Resources are configured via `ResourceSettings<T>` returned by `getSettings()`:
   it). Override `fits(config, installed)` to check more than the version (`InstalledRuntime.variant`, ex: the Java
   distribution) and `describeWanted(config)` for messages. It resolves to nothing when `probe()` finds a fitting version on
   PATH, else a declared provider (only the version added, its default left to the user), a provider that has it, one
-  that is installed, then `defaultProvider()`. A destroy resolves to the installed version the config matches (the newest for `current` or no
-  version), as a concrete version (`26.1.0`, read with `providers.installed`), in every provider whose installs
-  `matches`: the CLI removes it as an item, and an item removal compares items as written. Managers are never removed
+  that is installed, then `defaultProvider()`. A destroy answers `choices` (schemas 2.6): every version installed in every provider whose installs
+  `matches` (read with `providers.installed`, concrete versions like `26.1.0`: the CLI removes them as items, and an
+  item removal compares items as written), the version the config matches `selected` (nothing without a version, so
+  `codify uninstall node` asks) and also in `resources`; a runtime on PATH no provider has is `unmanaged`. Managers are
+  never removed
 - **Suggestions** (`suggest` message from `@codifycli/schemas` 2.2, `Plugin.suggest`, `ResourceController.suggest`,
   `src/resource/suggestions.ts`): values for a parameter while the user writes it, from their machine (the CLI's
   prompts, the dashboard's editor when a CLI is connected). `parameterSettings.<name>.suggest(query, parameters)` is the

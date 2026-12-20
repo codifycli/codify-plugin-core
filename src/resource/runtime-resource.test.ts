@@ -235,19 +235,52 @@ describe('RuntimeResource', () => {
     ]);
   });
 
-  it('removes the installed version a destroy matched, also without a version (codify uninstall node)', async () => {
-    installed = { nvm: ['20.11.1', '26.1.0'] };
+  it('offers every installed version on destroy and selects the one the config matches', async () => {
+    installed = { nvm: ['20.11.1', '26.1.0'], 'mise-tool': ['22'] };
     const p = plugin();
+    const destroy = (parameters: Record<string, unknown>) =>
+      p.resolve({ resource: { core: { type: 'node' }, parameters }, intent: 'destroy', declared: [] });
 
-    for (const [parameters, removed] of [[{}, '26.1.0'], [{ version: '20' }, '20.11.1'], [{ version: '>=26' }, '26.1.0']] as const) {
-      const { resources } = await p.resolve({ resource: { core: { type: 'node' }, parameters }, intent: 'destroy', declared: [] });
+    // codify uninstall node: everything is offered, nothing is picked for the user
+    const all = await destroy({});
+    expect(all.resources).toEqual([]);
+    expect(all.choices).toEqual([
+      {
+        resource: { core: { type: 'nvm' }, parameters: {} },
+        parameter: 'nodeVersions',
+        items: [{ value: '20.11.1', selected: false }, { value: '26.1.0', selected: false }],
+      },
+      {
+        resource: { core: { type: 'mise-tool' }, parameters: { tool: 'node' } },
+        parameter: 'versions',
+        items: [{ value: '22', selected: false }],
+      },
+    ]);
+
+    // current matches the newest version of every manager
+    expect((await destroy({ version: 'current' })).resources.map((r) => r.parameters))
+      .toEqual([{ nodeVersions: ['26.1.0'] }, { tool: 'node', versions: ['22'] }]);
+
+    for (const [version, removed] of [['20', '20.11.1'], ['>=26', '26.1.0']] as const) {
+      const { choices, resources } = await destroy({ version });
       expect(resources.map((r) => r.parameters)).toEqual([{ nodeVersions: [removed] }]);
+      expect(choices![0].items.filter((i) => i.selected).map((i) => i.value)).toEqual([removed]);
 
       // What the CLI plans for it: an item removal (state: the item, desired: none)
       const plan = await p.plan({ core: { type: 'nvm' }, state: resources[0].parameters, desired: { nodeVersions: [] }, isStateful: true });
       expect(plan.operation).toBe('modify');
       expect(plan.parameters.find((c) => c.name === 'nodeVersions')).toMatchObject({ previousValue: [removed], newValue: null });
     }
+  });
+
+  it('lists a runtime on PATH that no provider has as unmanaged', async () => {
+    installed = { nvm: ['26.1.0'] };
+    onPath = { version: '20.11.1', path: '/usr/bin/node' };
+    const result = await resolve({}, { intent: 'destroy' });
+    expect(result.unmanaged).toEqual([{ label: '20.11.1 (/usr/bin/node)' }]);
+
+    onPath = { version: '26.1.0', path: '/home/me/.nvm/versions/node/v26.1.0/bin/node' };
+    expect((await resolve({}, { intent: 'destroy' })).unmanaged).toBeUndefined();
   });
 
   it('leaves a runtime no provider installed alone on destroy', async () => {
