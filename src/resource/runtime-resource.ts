@@ -42,6 +42,12 @@ export interface RuntimeConfig extends StringIndexedObject {
   version?: string;
 }
 
+/** The releases the rolling keywords point to now */
+export interface RuntimeReleases {
+  latest?: string;
+  lts?: string;
+}
+
 /** Where the runtime on PATH comes from */
 export interface InstalledRuntime {
   version: string;
@@ -55,7 +61,9 @@ export interface InstalledRuntime {
  * A virtual resource for a language runtime (node, python, ...). It resolves to one of the version managers that can
  * install it, in this order:
  *
- * 1. Nothing, when the runtime on PATH already fits the version ({@link probe}), whatever installed it.
+ * 1. Nothing, when the runtime on PATH already fits the version ({@link probe}), whatever installed it. `latest` and
+ *    `lts` are looked up first ({@link releases}): the release they point to now, on PATH or in any provider, is
+ *    nothing to install either.
  * 2. A provider the project declares. Its versions get the version added unless they already cover it, and its default
  *    is left to the user.
  * 3. A provider that already has a fitting version: nothing to install (a note says when it isn't the one on PATH).
@@ -73,6 +81,22 @@ export abstract class RuntimeResource<T extends RuntimeConfig> extends VirtualRe
 
   /** The runtime on PATH (in a shell with the user's rc files), or null when there is none */
   abstract probe(): Promise<InstalledRuntime | null>;
+
+  /**
+   * The releases `latest` and `lts` point to now (ex: from nodejs.org's release index). Without it (or when the lookup
+   * fails) a rolling keyword is never met by what is installed, and the providers decide. Looked up once per process.
+   */
+  protected async releases(): Promise<null | RuntimeReleases> {
+    return null;
+  }
+
+  private releaseLookup?: Promise<null | RuntimeReleases>;
+
+  private async releaseFor(keyword: 'latest' | 'lts'): Promise<string | undefined> {
+    this.releaseLookup ??= this.releases().catch(() => null);
+    const releases = await this.releaseLookup;
+    return releases?.[keyword] ?? undefined;
+  }
 
   /** What the user calls the runtime in messages (ex: Node.js). Defaults to the type */
   protected displayName(): string {
@@ -140,6 +164,23 @@ export abstract class RuntimeResource<T extends RuntimeConfig> extends VirtualRe
 
     if (onPath && this.fits(config, onPath)) {
       return { satisfied: [{ item: this.getSettings().id, by: describeInstalled(onPath) }] };
+    }
+
+    // latest / lts: the release they point to now may already be installed, by any provider
+    const release = isRolling(version) ? await this.releaseFor(version as 'latest' | 'lts') : undefined;
+    if (release) {
+      const concrete = { ...config, version: release } as Partial<T>;
+      if (onPath && this.fits(concrete, onPath)) {
+        return { satisfied: [{ item: this.getSettings().id, by: `${describeInstalled(onPath)}, the ${version} release` }] };
+      }
+
+      const holder = await this.findInstalledRelease(providers, concrete, release, context.providers);
+      if (holder) {
+        const notes = onPath
+          ? [`${name} ${release} (${version}) is installed with ${holder}, but ${this.getSettings().id} on PATH is ${describeInstalled(onPath)}.`]
+          : [];
+        return { satisfied: [{ item: this.getSettings().id, by: `${release}, the ${version} release (${holder})` }], notes };
+      }
     }
 
     for (const provider of providers) {
@@ -281,6 +322,25 @@ export abstract class RuntimeResource<T extends RuntimeConfig> extends VirtualRe
       })),
       unmanaged,
     };
+  }
+
+  /** The first provider (declared or not) whose installs include exactly this release */
+  private async findInstalledRelease(
+    providers: RuntimeProvider[],
+    config: Partial<T>,
+    release: string,
+    access: ProviderAccess,
+  ): Promise<string | undefined> {
+    const found = await Promise.all(providers
+      .filter((provider) => provider.matches?.(config) ?? true)
+      .map(async (provider) => {
+        const current = await access.installed(provider.type, { ...provider.parameters }).catch(() => null);
+        return asStrings(current?.[provider.versions]).some((v) => isNumericVersion(v) && versionMatches(release, v))
+          ? provider.type
+          : undefined;
+      }));
+
+    return found.find(Boolean);
   }
 
   private async planProviders(

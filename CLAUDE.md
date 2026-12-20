@@ -189,7 +189,8 @@ Resources are configured via `ResourceSettings<T>` returned by `getSettings()`:
   a declared one counts as covering it; `onlyWhenDeclared`: never installed with unless the user declares
   it). Override `fits(config, installed)` to check more than the version (`InstalledRuntime.variant`, ex: the Java
   distribution) and `describeWanted(config)` for messages. It resolves to nothing when `probe()` finds a fitting version on
-  PATH, else a declared provider (only the version added, its default left to the user), a provider that has it, one
+  PATH (for `latest` / `lts`, the release `releases()` says they point to now, on PATH or in any provider's installs;
+  without the hook or offline, the providers decide), else a declared provider (only the version added, its default left to the user), a provider that has it, one
   that is installed, then `defaultProvider()`. A destroy answers `choices` (schemas 2.6): every version installed in every provider whose installs
   `matches` (read with `providers.installed`, concrete versions like `26.1.0`: the CLI removes them as items, and an
   item removal compares items as written), the version the config matches `selected` (nothing without a version, so
