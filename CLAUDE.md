@@ -179,7 +179,7 @@ Resources are configured via `ResourceSettings<T>` returned by `getSettings()`:
   resolve to (checked by `Plugin.create`); `resolve(config, { intent, declared, providers })` answers what is already
   `satisfied`, the `resources` to plan instead (merged by the CLI into a declared resource that matches) and `notes`.
   `providers.plan(type, parameters)` plans a provider's config without applying it (NOOP: it has it, CREATE: not
-  installed). Its schema, validation and suggestions work like any resource's. Import and refresh call `current(config)`
+  installed) and `providers.installed(type, parameters)` imports what it has (concrete values). Its schema, validation and suggestions work like any resource's. Import and refresh call `current(config)`
   (what the machine has); a plan, create or destroy throws an "update Codify" error for CLIs that don't resolve. The
   initialize response marks it `virtual` with its `providers`. `RuntimeResource.current` reports the runtime on PATH
   (`currentVersion`: a declared version it fits is kept, else the one on PATH with as many parts, `20` → `24`). `RuntimeResource` (`src/resource/runtime-resource.ts`) is the helper for runtimes: providers
@@ -190,8 +190,9 @@ Resources are configured via `ResourceSettings<T>` returned by `getSettings()`:
   it). Override `fits(config, installed)` to check more than the version (`InstalledRuntime.variant`, ex: the Java
   distribution) and `describeWanted(config)` for messages. It resolves to nothing when `probe()` finds a fitting version on
   PATH, else a declared provider (only the version added, its default left to the user), a provider that has it, one
-  that is installed, then `defaultProvider()`. A destroy resolves to the version in every provider that has it; managers
-  are never removed
+  that is installed, then `defaultProvider()`. A destroy resolves to the installed version the config matches (the newest for `current` or no
+  version), as a concrete version (`26.1.0`, read with `providers.installed`), in every provider whose installs
+  `matches`: the CLI removes it as an item, and an item removal compares items as written. Managers are never removed
 - **Suggestions** (`suggest` message from `@codifycli/schemas` 2.2, `Plugin.suggest`, `ResourceController.suggest`,
   `src/resource/suggestions.ts`): values for a parameter while the user writes it, from their machine (the CLI's
   prompts, the dashboard's editor when a CLI is connected). `parameterSettings.<name>.suggest(query, parameters)` is the

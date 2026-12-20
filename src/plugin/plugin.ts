@@ -186,6 +186,15 @@ export class Plugin {
           current: plan.currentConfig as null | Record<string, unknown>,
         };
       },
+      installed: async (providerType, parameters) => {
+        const provider = this.resourceControllers.get(providerType);
+        if (!provider || !resource.providerTypes().includes(providerType)) {
+          throw new Error(`${providerType} is not a provider of ${type}`);
+        }
+
+        const results = await provider.import({ type: providerType }, structuredClone(parameters) as never);
+        return results?.[0]?.parameters ?? null;
+      },
     };
 
     const resolution = await ptyLocalStorage.run(this.planPty, async () => resource.resolve(

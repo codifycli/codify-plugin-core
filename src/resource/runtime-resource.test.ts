@@ -230,9 +230,24 @@ describe('RuntimeResource', () => {
 
     const result = await resolve({ version: '22' }, { intent: 'destroy' });
     expect(result.resources).toEqual([
-      { core: { type: 'fnm' }, parameters: { nodeVersions: ['22'] }, reason: '22 is installed with fnm' },
+      { core: { type: 'fnm' }, parameters: { nodeVersions: ['22.12.0'] }, reason: '22.12.0 is installed with fnm' },
       { core: { type: 'mise-tool' }, parameters: { tool: 'node', versions: ['22'] }, reason: '22 is installed with mise-tool' },
     ]);
+  });
+
+  it('removes the installed version a destroy matched, also without a version (codify uninstall node)', async () => {
+    installed = { nvm: ['20.11.1', '26.1.0'] };
+    const p = plugin();
+
+    for (const [parameters, removed] of [[{}, '26.1.0'], [{ version: '20' }, '20.11.1'], [{ version: '>=26' }, '26.1.0']] as const) {
+      const { resources } = await p.resolve({ resource: { core: { type: 'node' }, parameters }, intent: 'destroy', declared: [] });
+      expect(resources.map((r) => r.parameters)).toEqual([{ nodeVersions: [removed] }]);
+
+      // What the CLI plans for it: an item removal (state: the item, desired: none)
+      const plan = await p.plan({ core: { type: 'nvm' }, state: resources[0].parameters, desired: { nodeVersions: [] }, isStateful: true });
+      expect(plan.operation).toBe('modify');
+      expect(plan.parameters.find((c) => c.name === 'nodeVersions')).toMatchObject({ previousValue: [removed], newValue: null });
+    }
   });
 
   it('leaves a runtime no provider installed alone on destroy', async () => {

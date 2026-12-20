@@ -1,7 +1,7 @@
 import { ResourceJson, ResourceOperation, StringIndexedObject } from '@codifycli/schemas';
 
 import { tildify } from '../utils/functions.js';
-import { isNumericVersion, isVersionKeyword, versionMatches } from '../utils/versions.js';
+import { isNumericVersion, isVersionKeyword, matchInstalledVersion, versionMatches } from '../utils/versions.js';
 import { ProviderAccess, ProviderPlan, Resolution, ResolveContext, VirtualResource } from './virtual-resource.js';
 
 /** A resource that installs versions of the runtime (ex: nvm for node). */
@@ -221,16 +221,29 @@ export abstract class RuntimeResource<T extends RuntimeConfig> extends VirtualRe
     };
   }
 
+  /**
+   * The installed version the config matches, in every provider that has one. Concrete versions (`26.1.0`), never the
+   * config's wording: the CLI removes them as items, and an item removal only finds an item as installed.
+   */
   private async resolveDestroy(
     config: Partial<T>,
     providers: RuntimeProvider[],
     context: ResolveContext,
     onPath: InstalledRuntime | null,
   ): Promise<Resolution> {
+    const version = config.version ?? 'current';
     const wanted = this.describeWanted(config);
-    const plans = await this.planProviders(providers.filter((p) => accepts(p, config)), config, true, context.providers);
-    const holding = plans.filter(({ plan, provider }) =>
-      asStrings(plan?.current?.[provider.versions]).includes(providerVersion(provider, config)));
+    // Installing isn't needed to remove: only whether its installs can be what the config wants
+    const candidates = providers.filter((p) => p.matches?.(config) ?? true);
+
+    const found = await Promise.all(candidates.map(async (provider) => {
+      const current = await context.providers.installed(provider.type, { ...provider.parameters }).catch(() => null);
+      const installed = asStrings(current?.[provider.versions]);
+      const own = providerVersion(provider, config);
+      const match = installed.includes(own) ? own : matchInstalledVersion(version, installed);
+      return match ? { match, provider } : null;
+    }));
+    const holding = found.filter((f): f is { match: string; provider: RuntimeProvider } => f !== null);
 
     if (holding.length === 0) {
       const name = this.displayName();
@@ -245,11 +258,11 @@ export abstract class RuntimeResource<T extends RuntimeConfig> extends VirtualRe
 
     return {
       satisfied: [],
-      resources: holding.map(({ provider }) => ({
+      resources: holding.map(({ match, provider }) => ({
         type: provider.type,
         name: findDeclared(provider, context.declared)?.core.name,
-        parameters: this.providerConfig(provider, config, true),
-        reason: `${wanted} is installed with ${provider.type}`,
+        parameters: { ...provider.parameters, [provider.versions]: [match] },
+        reason: `${match} is installed with ${provider.type}`,
       })),
     };
   }

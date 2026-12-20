@@ -30,6 +30,11 @@ export interface ProviderAccess {
   supports(type: string): boolean;
   /** Plans a config of another resource of the plugin, without applying it. Runs its refresh. */
   plan(type: string, parameters: Record<string, unknown>): Promise<ProviderPlan>;
+  /**
+   * What another resource of the plugin has installed, as an import reports it (concrete values, ex: every installed
+   * Node version), or null when it isn't installed. `parameters` identify it (ex: { tool: 'node' } for mise-tool).
+   */
+  installed(type: string, parameters: Record<string, unknown>): Promise<null | Record<string, unknown>>;
 }
 
 export interface ResolveContext {
