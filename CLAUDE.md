@@ -183,8 +183,12 @@ Resources are configured via `ResourceSettings<T>` returned by `getSettings()`:
   (what the machine has); a plan, create or destroy throws an "update Codify" error for CLIs that don't resolve. The
   initialize response marks it `virtual` with its `providers`. `RuntimeResource.current` reports the runtime on PATH
   (`currentVersion`: a declared version it fits is kept, else the one on PATH with as many parts, `20` → `24`). `RuntimeResource` (`src/resource/runtime-resource.ts`) is the helper for runtimes: providers
-  are `{ type, versions, default?, parameters?, accepts?, onlyWhenDeclared? }` (`accepts`: versions it can install,
-  ex: no ranges for mise-tool; `onlyWhenDeclared`: never installed with unless the user declares it), and it resolves to nothing when `probe()` finds a fitting version on
+  are `{ type, versions, default?, parameters?, version?, accepts?, onlyWhenDeclared? }` (`version(config)`: how the
+  provider writes the version, ex: `temurin-21` for mise's java; `accepts(version, config)`: what it can install, ex:
+  no ranges for mise-tool, only OpenJDK for jenv; `matches(config)`: whether its installs can satisfy the config, before
+  a declared one counts as covering it; `onlyWhenDeclared`: never installed with unless the user declares
+  it). Override `fits(config, installed)` to check more than the version (`InstalledRuntime.variant`, ex: the Java
+  distribution) and `describeWanted(config)` for messages. It resolves to nothing when `probe()` finds a fitting version on
   PATH, else a declared provider (only the version added, its default left to the user), a provider that has it, one
   that is installed, then `defaultProvider()`. A destroy resolves to the version in every provider that has it; managers
   are never removed

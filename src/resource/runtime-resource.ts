@@ -16,8 +16,20 @@ export interface RuntimeProvider {
   default?: string;
   /** Parameters that make the provider install this runtime (ex: { tool: 'node' } for mise-tool) */
   parameters?: Record<string, unknown>;
-  /** Whether the provider can install this version (ex: mise-tool takes no ranges). Defaults to every version */
-  accepts?: (version: string) => boolean;
+  /**
+   * How the provider writes the version (ex: `temurin-21` for mise's java). Defaults to the config's version.
+   */
+  version?: (config: RuntimeConfig) => string;
+  /**
+   * Whether the provider can install this config (ex: mise-tool takes no ranges, jenv only OpenJDK). Defaults to every
+   * config
+   */
+  accepts?: (version: string, config: RuntimeConfig) => boolean;
+  /**
+   * Whether what the provider installs can satisfy the config at all (ex: jenv only installs OpenJDK, so its Java 21
+   * isn't a Temurin 21). Checked before a declared provider counts as covering the config. Defaults to always
+   */
+  matches?: (config: RuntimeConfig) => boolean;
   /**
    * Only install with it when the project declares it (ex: mise-tool, whose versions replace the tool's global
    * versions). It is still checked for a version that fits.
@@ -35,6 +47,8 @@ export interface InstalledRuntime {
   version: string;
   /** The executable's path, shown to the user */
   path?: string;
+  /** What else tells installs apart (ex: the Java distribution, temurin), for {@link RuntimeResource.fits} */
+  variant?: string;
 }
 
 /**
@@ -70,6 +84,20 @@ export abstract class RuntimeResource<T extends RuntimeConfig> extends VirtualRe
   }
 
   /**
+   * Whether what is installed fits the config. Defaults to the version (`latest` and `lts` never do: only the providers
+   * know the newest release). Override to check more (ex: the Java distribution).
+   */
+  protected fits(config: Partial<T>, installed: InstalledRuntime): boolean {
+    const version = config.version ?? 'current';
+    return !isRolling(version) && versionMatches(version, installed.version);
+  }
+
+  /** The config in messages (ex: 21 (temurin)). Defaults to the version */
+  protected describeWanted(config: Partial<T>): string {
+    return config.version ?? 'current';
+  }
+
+  /**
    * The runtime on PATH, for import and refresh: the version you run now. A declared version it still fits is kept
    * (`>=20`, `lts`, `current`), a release that it doesn't fit becomes the one on PATH with as many parts (`20` → `24`).
    */
@@ -83,34 +111,34 @@ export abstract class RuntimeResource<T extends RuntimeConfig> extends VirtualRe
   }
 
   async resolve(config: Partial<T>, context: ResolveContext): Promise<Resolution> {
-    const version = config.version ?? 'current';
     const providers = this.runtimeProviders().filter((p) => context.providers.supports(p.type));
     const onPath = await this.probe().catch(() => null);
 
     return context.intent === 'destroy'
-      ? this.resolveDestroy(version, providers, context, onPath)
-      : this.resolveApply(version, providers, context, onPath);
+      ? this.resolveDestroy(config, providers, context, onPath)
+      : this.resolveApply(config, providers, context, onPath);
   }
 
-  /** The provider's config that installs `version`. `declared`: only the versions and fixed parameters */
-  protected providerConfig(provider: RuntimeProvider, version: string, declared: boolean): Record<string, unknown> {
+  /** The provider's config that installs the config's version. `declared`: only the versions and fixed parameters */
+  protected providerConfig(provider: RuntimeProvider, config: Partial<T>, declared: boolean): Record<string, unknown> {
     return {
       ...provider.parameters,
-      [provider.versions]: [version],
+      [provider.versions]: [providerVersion(provider, config)],
       ...(provider.default && !declared ? { [provider.default]: 'current' } : {}),
     };
   }
 
   private async resolveApply(
-    version: string,
+    config: Partial<T>,
     providers: RuntimeProvider[],
     context: ResolveContext,
     onPath: InstalledRuntime | null,
   ): Promise<Resolution> {
     const name = this.displayName();
+    const version = config.version ?? 'current';
+    const wanted = this.describeWanted(config);
 
-    // latest and lts are rolling: only the providers know the newest release
-    if (onPath && !isRolling(version) && versionMatches(version, onPath.version)) {
+    if (onPath && this.fits(config, onPath)) {
       return { satisfied: [{ item: this.getSettings().id, by: describeInstalled(onPath) }] };
     }
 
@@ -120,48 +148,50 @@ export abstract class RuntimeResource<T extends RuntimeConfig> extends VirtualRe
         continue;
       }
 
-      if (declaredCovers(asStrings(declared.parameters[provider.versions]), version)) {
+      const declaredVersions = asStrings(declared.parameters[provider.versions]);
+      const covers = declaredCovers(declaredVersions, version) || declaredVersions.includes(providerVersion(provider, config));
+      if (covers && (provider.matches?.(config) ?? true)) {
         // Nothing to add: the resource is returned so what depends on the virtual resource depends on it
         return {
           resources: [{
             type: provider.type,
             name: declared.core.name,
             parameters: { ...provider.parameters },
-            reason: `${version} is in your ${provider.type} config`,
+            reason: `${wanted} is in your ${provider.type} config`,
           }],
         };
       }
 
-      // It can't take this version (a range for mise-tool): the next providers may
-      if (!accepts(provider, version)) {
+      // It can't take this config (a range for mise-tool): the next providers may
+      if (!accepts(provider, config)) {
         continue;
       }
 
       const notes: string[] = [];
       const declaredDefault = provider.default ? declared.parameters[provider.default] : undefined;
       if (typeof declaredDefault === 'string' && !declaredCovers([declaredDefault], version)) {
-        notes.push(`${name} ${version} is added to your ${provider.type} config, which keeps ${declaredDefault} as the default.`);
+        notes.push(`${name} ${wanted} is added to your ${provider.type} config, which keeps ${declaredDefault} as the default.`);
       }
 
       return {
         resources: [{
           type: provider.type,
           name: declared.core.name,
-          parameters: this.providerConfig(provider, version, true),
+          parameters: this.providerConfig(provider, config, true),
           reason: `${provider.type} is in your config`,
         }],
         notes,
       };
     }
 
-    const plans = await this.planProviders(providers.filter((p) => accepts(p, version)), version, false, context.providers);
+    const plans = await this.planProviders(providers.filter((p) => accepts(p, config)), config, false, context.providers);
 
     const hasIt = plans.find(({ plan }) => plan?.operation === ResourceOperation.NOOP);
     if (hasIt) {
       const notes = onPath
-        ? [`${name} ${version} is installed with ${hasIt.provider.type}, but ${this.getSettings().id} on PATH is ${describeInstalled(onPath)}.`]
+        ? [`${name} ${wanted} is installed with ${hasIt.provider.type}, but ${this.getSettings().id} on PATH is ${describeInstalled(onPath)}.`]
         : [];
-      return { satisfied: [{ item: this.getSettings().id, by: `${version} (${hasIt.provider.type})` }], notes };
+      return { satisfied: [{ item: this.getSettings().id, by: `${wanted} (${hasIt.provider.type})` }], notes };
     }
 
     const installed = plans.find(({ plan, provider }) => !provider.onlyWhenDeclared
@@ -170,13 +200,13 @@ export abstract class RuntimeResource<T extends RuntimeConfig> extends VirtualRe
       return {
         resources: [{
           type: installed.provider.type,
-          parameters: this.providerConfig(installed.provider, version, false),
+          parameters: this.providerConfig(installed.provider, config, false),
           reason: `${installed.provider.type} is installed`,
         }],
       };
     }
 
-    const installable = providers.filter((p) => !p.onlyWhenDeclared && accepts(p, version));
+    const installable = providers.filter((p) => !p.onlyWhenDeclared && accepts(p, config));
     const fallback = installable.find((p) => p.type === this.defaultProvider()) ?? installable[0];
     if (!fallback) {
       throw new Error(`None of the resources that install ${name} (${this.providerTypes().join(', ')}) supports this system.`);
@@ -185,20 +215,22 @@ export abstract class RuntimeResource<T extends RuntimeConfig> extends VirtualRe
     return {
       resources: [{
         type: fallback.type,
-        parameters: this.providerConfig(fallback, version, false),
-        reason: `${name} isn't installed. ${fallback.type} is the default`,
+        parameters: this.providerConfig(fallback, config, false),
+        reason: `${name} ${wanted} isn't installed. ${fallback.type} is the default`,
       }],
     };
   }
 
   private async resolveDestroy(
-    version: string,
+    config: Partial<T>,
     providers: RuntimeProvider[],
     context: ResolveContext,
     onPath: InstalledRuntime | null,
   ): Promise<Resolution> {
-    const plans = await this.planProviders(providers.filter((p) => accepts(p, version)), version, true, context.providers);
-    const holding = plans.filter(({ plan, provider }) => asStrings(plan?.current?.[provider.versions]).includes(version));
+    const wanted = this.describeWanted(config);
+    const plans = await this.planProviders(providers.filter((p) => accepts(p, config)), config, true, context.providers);
+    const holding = plans.filter(({ plan, provider }) =>
+      asStrings(plan?.current?.[provider.versions]).includes(providerVersion(provider, config)));
 
     if (holding.length === 0) {
       const name = this.displayName();
@@ -207,7 +239,7 @@ export abstract class RuntimeResource<T extends RuntimeConfig> extends VirtualRe
         satisfied: [],
         notes: onPath
           ? [`${name} ${describeInstalled(onPath)} wasn't installed with ${managers} and is left alone.`]
-          : [`No ${name} ${version} installed with ${managers} was found.`],
+          : [`No ${name} ${wanted} installed with ${managers} was found.`],
       };
     }
 
@@ -216,28 +248,32 @@ export abstract class RuntimeResource<T extends RuntimeConfig> extends VirtualRe
       resources: holding.map(({ provider }) => ({
         type: provider.type,
         name: findDeclared(provider, context.declared)?.core.name,
-        parameters: this.providerConfig(provider, version, true),
-        reason: `${version} is installed with ${provider.type}`,
+        parameters: this.providerConfig(provider, config, true),
+        reason: `${wanted} is installed with ${provider.type}`,
       })),
     };
   }
 
   private async planProviders(
     providers: RuntimeProvider[],
-    version: string,
+    config: Partial<T>,
     declared: boolean,
     access: ProviderAccess,
   ): Promise<Array<{ plan: null | ProviderPlan; provider: RuntimeProvider }>> {
     // A provider that can't be planned (its tool fails, a keyword it doesn't support) is left out
     return Promise.all(providers.map(async (provider) => ({
       provider,
-      plan: await access.plan(provider.type, this.providerConfig(provider, version, declared)).catch(() => null),
+      plan: await access.plan(provider.type, this.providerConfig(provider, config, declared)).catch(() => null),
     })));
   }
 }
 
-function accepts(provider: RuntimeProvider, version: string): boolean {
-  return provider.accepts?.(version) ?? true;
+function accepts(provider: RuntimeProvider, config: RuntimeConfig): boolean {
+  return provider.accepts?.(config.version ?? 'current', config) ?? true;
+}
+
+function providerVersion(provider: RuntimeProvider, config: RuntimeConfig): string {
+  return provider.version?.(config) ?? config.version ?? 'current';
 }
 
 /** What import and refresh report for a declared version, given the version on PATH */

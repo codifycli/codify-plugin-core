@@ -140,7 +140,7 @@ describe('RuntimeResource', () => {
     expect(result.resources).toEqual([{
       core: { type: 'nvm' },
       parameters: { nodeVersions: ['22'], global: 'current' },
-      reason: 'node isn\'t installed. nvm is the default',
+      reason: 'node 22 isn\'t installed. nvm is the default',
     }]);
   });
 
@@ -173,7 +173,7 @@ describe('RuntimeResource', () => {
     expect((await resolve({ version: '22' })).resources).toEqual([{
       core: { type: 'nvm' },
       parameters: { nodeVersions: ['22'], global: 'current' },
-      reason: 'node isn\'t installed. nvm is the default',
+      reason: 'node 22 isn\'t installed. nvm is the default',
     }]);
   });
 
@@ -278,6 +278,97 @@ describe('RuntimeResource', () => {
   it('can\'t resolve a resource that isn\'t virtual', async () => {
     await expect(plugin().resolve({ resource: { core: { type: 'nvm' }, parameters: {} }, intent: 'apply', declared: [] }))
       .rejects.toThrow(/not a virtual resource/);
+  });
+});
+
+interface JdkConfig extends StringIndexedObject {
+  distribution?: string;
+  version?: string;
+}
+
+class Jdk extends RuntimeResource<JdkConfig> {
+  getSettings(): ResourceSettings<JdkConfig> {
+    return { id: 'jdk', operatingSystems: [OS.Darwin, OS.Linux] };
+  }
+
+  runtimeProviders(): RuntimeProvider[] {
+    return [
+      { type: 'mise-tool', versions: 'versions', parameters: { tool: 'java' }, version: (c) => `${c.distribution ?? 'temurin'}-${c.version}` },
+      {
+        type: 'nvm',
+        versions: 'nodeVersions',
+        accepts: (_v, c) => c.distribution === 'openjdk',
+        matches: (c) => c.distribution === 'openjdk',
+        onlyWhenDeclared: true,
+      },
+    ];
+  }
+
+  defaultProvider(): string {
+    return 'mise-tool';
+  }
+
+  async probe(): Promise<InstalledRuntime | null> {
+    return onPath;
+  }
+
+  protected override fits(config: Partial<JdkConfig>, installed: InstalledRuntime): boolean {
+    return super.fits(config, installed) && (config.distribution ?? 'temurin') === installed.variant;
+  }
+
+  protected override describeWanted(config: Partial<JdkConfig>): string {
+    return `${config.version} (${config.distribution ?? 'temurin'})`;
+  }
+}
+
+describe('RuntimeResource with provider wording and a variant', () => {
+  const jdk = () => Plugin.create('test', [new Jdk(), new Manager('mise-tool', 'versions'), new Manager('nvm', 'nodeVersions')]);
+  const resolveJdk = (parameters: Record<string, unknown>, options: { declared?: any[], intent?: 'apply' | 'destroy' } = {}) =>
+    jdk().resolve({ resource: { core: { type: 'jdk' }, parameters }, intent: options.intent ?? 'apply', declared: options.declared ?? [] });
+
+  beforeEach(() => {
+    installed = {};
+    onPath = null;
+  });
+
+  it('checks the variant of the runtime on PATH', async () => {
+    onPath = { version: '21.0.5', variant: 'zulu' };
+    expect((await resolveJdk({ version: '21', distribution: 'zulu' })).satisfied).toEqual([{ item: 'jdk', by: '21.0.5' }]);
+
+    const other = await resolveJdk({ version: '21' });
+    expect(other.satisfied).toEqual([]);
+    expect(other.resources).toEqual([{
+      core: { type: 'mise-tool' },
+      parameters: { tool: 'java', versions: ['temurin-21'] },
+      reason: 'jdk 21 (temurin) isn\'t installed. mise-tool is the default',
+    }]);
+  });
+
+  it('finds the provider\'s wording in its state and in a declared config', async () => {
+    installed = { 'mise-tool': ['temurin-21'] };
+    expect((await resolveJdk({ version: '21' })).satisfied).toEqual([{ item: 'jdk', by: '21 (temurin) (mise-tool)' }]);
+
+    const declared = await resolveJdk({ version: '21' }, {
+      declared: [{ core: { type: 'mise-tool' }, parameters: { tool: 'java', versions: ['temurin-21'] } }],
+    });
+    expect(declared.resources).toEqual([{ core: { type: 'mise-tool' }, parameters: { tool: 'java' }, reason: '21 (temurin) is in your mise-tool config' }]);
+
+    const destroy = await resolveJdk({ version: '21' }, { intent: 'destroy' });
+    expect(destroy.resources.map((r) => r.parameters)).toEqual([{ tool: 'java', versions: ['temurin-21'] }]);
+  });
+
+  it('doesn\'t count a declared provider whose installs can\'t match', async () => {
+    const declared = [{ core: { type: 'nvm' }, parameters: { nodeVersions: ['21'] } }];
+    expect((await resolveJdk({ version: '21' }, { declared })).resources[0].core.type).toBe('mise-tool');
+    expect((await resolveJdk({ version: '21', distribution: 'openjdk' }, { declared })).resources)
+      .toEqual([{ core: { type: 'nvm' }, parameters: {}, reason: '21 (openjdk) is in your nvm config' }]);
+  });
+
+  it('asks each provider whether it takes the whole config', async () => {
+    const declared = [{ core: { type: 'nvm' }, parameters: { nodeVersions: ['17'] } }];
+    expect((await resolveJdk({ version: '21' }, { declared })).resources[0].core.type).toBe('mise-tool');
+    expect((await resolveJdk({ version: '21', distribution: 'openjdk' }, { declared })).resources)
+      .toEqual([{ core: { type: 'nvm' }, parameters: { nodeVersions: ['21'] }, reason: 'nvm is in your config' }]);
   });
 });
 
