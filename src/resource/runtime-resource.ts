@@ -222,8 +222,10 @@ export abstract class RuntimeResource<T extends RuntimeConfig> extends VirtualRe
   }
 
   /**
-   * The installed version the config matches, in every provider that has one. Concrete versions (`26.1.0`), never the
-   * config's wording: the CLI removes them as items, and an item removal only finds an item as installed.
+   * Everything the providers have installed, as choices: the user picks what to remove. The version the config matches
+   * in each provider is selected (nothing without a version: `codify uninstall node` asks), and is also returned in
+   * `resources` for runs that don't ask. Concrete versions (`26.1.0`), never the config's wording: the CLI removes them
+   * as items, and an item removal only finds an item as installed. A runtime on PATH no provider has is `unmanaged`.
    */
   private async resolveDestroy(
     config: Partial<T>,
@@ -240,10 +242,15 @@ export abstract class RuntimeResource<T extends RuntimeConfig> extends VirtualRe
       const current = await context.providers.installed(provider.type, { ...provider.parameters }).catch(() => null);
       const installed = asStrings(current?.[provider.versions]);
       const own = providerVersion(provider, config);
-      const match = installed.includes(own) ? own : matchInstalledVersion(version, installed);
-      return match ? { match, provider } : null;
+      const match = config.version === undefined
+        ? null
+        : (installed.includes(own) ? own : matchInstalledVersion(version, installed));
+      return { installed, match, name: findDeclared(provider, context.declared)?.core.name, provider };
     }));
-    const holding = found.filter((f): f is { match: string; provider: RuntimeProvider } => f !== null);
+    const holding = found.filter((f) => f.installed.length > 0);
+
+    const managed = holding.some((f) => f.installed.some((v) => onPath && versionMatches(v, onPath.version)));
+    const unmanaged = onPath && !managed ? [{ label: describeInstalled(onPath) }] : undefined;
 
     if (holding.length === 0) {
       const name = this.displayName();
@@ -253,17 +260,26 @@ export abstract class RuntimeResource<T extends RuntimeConfig> extends VirtualRe
         notes: onPath
           ? [`${name} ${describeInstalled(onPath)} wasn't installed with ${managers} and is left alone.`]
           : [`No ${name} ${wanted} installed with ${managers} was found.`],
+        unmanaged,
       };
     }
 
     return {
       satisfied: [],
-      resources: holding.map(({ match, provider }) => ({
+      resources: holding.filter((f) => f.match).map(({ match, name, provider }) => ({
         type: provider.type,
-        name: findDeclared(provider, context.declared)?.core.name,
+        name,
         parameters: { ...provider.parameters, [provider.versions]: [match] },
         reason: `${match} is installed with ${provider.type}`,
       })),
+      choices: holding.map(({ installed, match, name, provider }) => ({
+        type: provider.type,
+        name,
+        parameters: { ...provider.parameters },
+        parameter: provider.versions,
+        items: installed.map((value) => ({ value, selected: value === match })),
+      })),
+      unmanaged,
     };
   }
 
