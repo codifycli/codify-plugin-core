@@ -445,7 +445,11 @@ export class ResourceController<T extends StringIndexedObject> {
       this.removeDefaultValues(result, parameters);
     }
 
-    return resultParametersArray?.map((r) => ({ core, parameters: r }))
+    // The result becomes the user's config: null isn't a valid value for most schemas, a parameter that isn't set is left out
+    return resultParametersArray.map((r) => ({
+      core,
+      parameters: Object.fromEntries(Object.entries(r).filter(([, value]) => value !== null)),
+    }))
   }
 
   private async applyCreate(plan: Plan<T>): Promise<void> {
@@ -566,6 +570,11 @@ ${JSON.stringify(refresh, null, 2)}
 
     for (const [key, inputTransformation] of Object.entries(this.parsedSettings.inputTransformations)) {
       if (config[key] === undefined || !inputTransformation) {
+        continue;
+      }
+
+      // Not set on the system: a path or string would be written as the text "null"
+      if (reverse && config[key] === null) {
         continue;
       }
 
