@@ -21,6 +21,7 @@ import {
   SuggestResponseData,
   ResolveRequestData,
   ResolveResponseData,
+  ResourceOperation,
 } from '@codifycli/schemas';
 
 import { ApplyValidationError } from '../common/errors.js';
@@ -349,7 +350,7 @@ export class Plugin {
       return result;
     })
 
-    if (validationPlan.requiresChanges()) {
+    if (validationPlan.requiresChanges() && !removedEveryItem(plan, validationPlan, resource.parsedSettings.destroyItemParameters)) {
       throw new ApplyValidationError(validationPlan);
     }
   }
@@ -383,4 +384,19 @@ export class Plugin {
 
   protected async crossValidateResources(resources: ResourceJson[]): Promise<void> {
   }
+}
+
+/**
+ * An item removal that took away the last items (ex: the only Java version of a mise-tool) can leave a resource that
+ * no longer exists: mise has no java entry left, so refresh finds nothing and a validation plan wants to create it.
+ * That is the apply working: the items are gone.
+ */
+function removedEveryItem(applied: Plan<any>, validation: Plan<any>, itemParameters: string[]): boolean {
+  if (!applied.isStateful || applied.changeSet.operation !== ResourceOperation.MODIFY
+    || validation.changeSet.operation !== ResourceOperation.CREATE || itemParameters.length === 0) {
+    return false;
+  }
+
+  const desired = (applied.desiredConfig ?? {}) as Record<string, unknown>;
+  return itemParameters.every((p) => desired[p] === undefined || desired[p] === null || (Array.isArray(desired[p]) && desired[p].length === 0));
 }

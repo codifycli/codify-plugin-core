@@ -316,6 +316,20 @@ describe.skipIf(process.platform === 'win32')('RuntimeResource', () => {
     }
   });
 
+  it('removes the release lts and latest point to, else the newest installed version', async () => {
+    installed = { nvm: ['24.12.0', '26.15.1'] };
+    const destroy = (parameters: Record<string, unknown>) =>
+      plugin().resolve({ resource: { core: { type: 'node' }, parameters }, intent: 'destroy', declared: [] });
+
+    releases = { latest: '26.15.1', lts: '24.12.0' };
+    expect((await destroy({ version: 'lts' })).resources.map((r) => r.parameters)).toEqual([{ nodeVersions: ['24.12.0'] }]);
+    expect((await destroy({ version: 'latest' })).resources.map((r) => r.parameters)).toEqual([{ nodeVersions: ['26.15.1'] }]);
+
+    // Offline, or a newer release came out since: the newest one installed
+    releases = null;
+    expect((await destroy({ version: 'lts' })).resources.map((r) => r.parameters)).toEqual([{ nodeVersions: ['26.15.1'] }]);
+  });
+
   it('lists a runtime on PATH that no provider has as unmanaged', async () => {
     installed = { nvm: ['26.1.0'] };
     onPath = { version: '20.11.1', path: '/usr/bin/node' };

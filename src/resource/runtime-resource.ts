@@ -1,7 +1,7 @@
 import { ResourceJson, ResourceOperation, StringIndexedObject } from '@codifycli/schemas';
 
 import { tildify } from '../utils/functions.js';
-import { isNumericVersion, isVersionKeyword, matchInstalledVersion, versionMatches } from '../utils/versions.js';
+import { isNumericVersion, isVersionKeyword, matchInstalledVersion, newestOf, versionMatches } from '../utils/versions.js';
 import { ProviderAccess, ProviderPlan, Resolution, ResolveContext, VirtualResource } from './virtual-resource.js';
 
 /** A resource that installs versions of the runtime (ex: nvm for node). */
@@ -278,6 +278,8 @@ export abstract class RuntimeResource<T extends RuntimeConfig> extends VirtualRe
     const wanted = this.describeWanted(config);
     // Installing isn't needed to remove: only whether its installs can be what the config wants
     const candidates = providers.filter((p) => p.matches?.(config) ?? true);
+    // latest / lts: the release they point to now. An install from before a newer release came out is the newest one
+    const release = isRolling(version) ? await this.releaseFor(version as 'latest' | 'lts') : undefined;
 
     const found = await Promise.all(candidates.map(async (provider) => {
       const current = await context.providers.installed(provider.type, { ...provider.parameters }).catch(() => null);
@@ -285,7 +287,10 @@ export abstract class RuntimeResource<T extends RuntimeConfig> extends VirtualRe
       const own = providerVersion(provider, config);
       const match = config.version === undefined
         ? null
-        : (installed.includes(own) ? own : matchInstalledVersion(version, installed));
+        : (installed.includes(own)
+          ? own
+          : matchInstalledVersion(version, installed, release ? { [version]: release } : undefined)
+            ?? (isRolling(version) ? newestOf(installed.filter((v) => isNumericVersion(v))) : null));
       return { installed, match, name: findDeclared(provider, context.declared)?.core.name, provider };
     }));
     const holding = found.filter((f) => f.installed.length > 0);
