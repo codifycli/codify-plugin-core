@@ -38,9 +38,10 @@ export function requiresOn(requires: Requires | undefined, resourceOs: ResourceO
  * `requires` for every OS the resource supports, for metadata that isn't tied to the machine it's collected on (the
  * registry). OSes without requirements are left out, so `{}` means nothing is required.
  */
-export function requiresByOs(requires: Requires | undefined, operatingSystems: OS[]): RequiresByOs {
+export function requiresByOs(requires: Requires | undefined, operatingSystems: OS[] | undefined): RequiresByOs {
   const result: RequiresByOs = {};
-  for (const operatingSystem of operatingSystems) {
+  // Resources defined in plain JavaScript (tests, older plugins) may leave operatingSystems out
+  for (const operatingSystem of operatingSystems ?? []) {
     const resourceOs = RESOURCE_OS[operatingSystem];
     const types = requiresOn(requires, resourceOs);
     if (resourceOs && types.length > 0) {
