@@ -318,6 +318,10 @@ GitHub Actions workflow (`.github/workflows/unit-test-ci.yaml`):
 - Node.js version: 22.x
 - Commands: `npm ci` → `npm run test`
 
+Releasing: bump `version` in `package.json` and `package-lock.json` in the pull request. Merging to main publishes a
+version that isn't on npm yet (`.github/workflows/publish.yaml`, tests first) and tags the commit `v<version>`; without a
+bump nothing is published. Betas: run "Publish to npm" by hand on the branch.
+
 ### Dependencies
 
 Key dependencies:

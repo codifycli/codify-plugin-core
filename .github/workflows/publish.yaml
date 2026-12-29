@@ -1,8 +1,11 @@
-# Publishes this package to npm from any branch, tag or commit.
-# Run it from the Actions tab: "Publish to npm" > "Run workflow", then pick the branch.
-# It publishes the version that is in package.json on that branch: bump it first.
+# Publishes the version in package.json to npm.
 #
-# Anyone with write access to the repository can run it.
+# - On every push to main, when that version isn't on npm yet: bump it in the pull request to release it. A push without
+#   a bump publishes nothing.
+# - By hand from any branch, tag or commit (ex: betas): Actions > "Publish to npm" > "Run workflow", then pick the
+#   branch. Anyone with write access to the repository can run it.
+#
+# A version published from main is tagged v<version>.
 #
 # Auth: npm trusted publishing (OIDC), so no token is stored in GitHub. On npmjs.com,
 # package settings > Trusted publishing > GitHub Actions: this repository, workflow
@@ -11,6 +14,8 @@
 name: Publish to npm
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       tag:
@@ -27,7 +32,8 @@ on:
         default: false
 
 concurrency:
-  group: npm-publish
+  # Per branch, so a push to main never drops a beta waiting to be published
+  group: npm-publish-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -37,6 +43,9 @@ jobs:
     permissions:
       contents: read
       id-token: write # npm trusted publishing and provenance
+    outputs:
+      publish: ${{ steps.meta.outputs.publish }}
+      version: ${{ steps.meta.outputs.version }}
 
     steps:
       - uses: actions/checkout@v4
@@ -50,12 +59,6 @@ jobs:
       # Trusted publishing needs npm 11.5.1 or later
       - run: npm install -g npm@^11.5.1 && npm --version
 
-      - run: npm ci
-
-      - name: Test
-        if: ${{ !inputs.skip_tests }}
-        run: npm test -- --run
-
       - name: Check version and pick dist-tag
         id: meta
         env:
@@ -63,7 +66,14 @@ jobs:
         run: |
           name=$(node -p "require('./package.json').name")
           version=$(node -p "require('./package.json').version")
-          if npm view "$name@$version" version >/dev/null 2>&1; then
+          # Fails when npm can't be reached, instead of taking the version for a new one
+          versions=$(npm view "$name" versions --json)
+          if jq -e --arg version "$version" '[.] | flatten | index($version) != null' <<< "$versions" >/dev/null; then
+            if [ "$GITHUB_EVENT_NAME" = push ]; then
+              echo "$name@$version is already on npm: nothing to publish" | tee -a "$GITHUB_STEP_SUMMARY"
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
             echo "::error::$name@$version is already on npm. Bump the version in package.json first."
             exit 1
           fi
@@ -74,10 +84,39 @@ jobs:
               *) tag=latest ;;
             esac
           fi
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          {
+            echo "publish=true"
+            echo "version=$version"
+            echo "tag=$tag"
+          } >> "$GITHUB_OUTPUT"
           echo "Publishing $name@$version with tag \`$tag\` from \`$GITHUB_REF_NAME\` ($GITHUB_SHA)" | tee -a "$GITHUB_STEP_SUMMARY"
 
+      - run: npm ci
+        if: ${{ steps.meta.outputs.publish == 'true' }}
+
+      - name: Test
+        if: ${{ steps.meta.outputs.publish == 'true' && !inputs.skip_tests }}
+        run: npm test -- --run
+
       - name: Publish
+        if: ${{ steps.meta.outputs.publish == 'true' }}
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: npm publish --access public --tag "${{ steps.meta.outputs.tag }}" ${{ inputs.dry_run && '--dry-run' || '' }}
+
+  tag:
+    name: Tag the commit
+    needs: publish
+    if: ${{ needs.publish.outputs.publish == 'true' && github.ref == 'refs/heads/main' && !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.publish.outputs.version }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" --silent
+          echo "Tagged \`$TAG\`" >> "$GITHUB_STEP_SUMMARY"
