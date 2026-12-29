@@ -19,6 +19,7 @@ describe('requires', () => {
 
   it('keeps only the OSes the resource supports, and leaves out empty lists', () => {
     expect(requiresByOs({ macOS: ['homebrew'], linux: ['curl'] }, [OS.Linux])).toEqual({ linux: ['curl'] });
+    expect(requiresByOs(['mise'], undefined)).toEqual({});
     expect(requiresByOs({ macOS: ['homebrew'] }, [OS.Darwin, OS.Linux])).toEqual({ macOS: ['homebrew'] });
     expect(requiresByOs(undefined, [OS.Darwin])).toEqual({});
   });
