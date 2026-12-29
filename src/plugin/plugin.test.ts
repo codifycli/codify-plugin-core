@@ -294,6 +294,39 @@ describe('Plugin tests', () => {
     expect(resource.modify.calledOnce).to.be.true;
   })
 
+  it('Passes an item removal that took the last items, leaving no resource behind', async () => {
+    interface ItemsConfig extends StringIndexedObject { items?: string[] }
+    let items = ['java@21'];
+    class Items extends Resource<ItemsConfig> {
+      getSettings(): ResourceSettings<ItemsConfig> {
+        return {
+          id: 'items',
+          operatingSystems: [OS.Darwin, OS.Linux],
+          parameterSettings: { items: { type: 'array', canModify: true, destroyItems: true } },
+        };
+      }
+
+      // Like mise-tool: without items, the resource doesn't exist
+      async refresh(): Promise<Partial<ItemsConfig> | null> {
+        return items.length > 0 ? { items } : null;
+      }
+
+      async modify(): Promise<void> {
+        items = [];
+      }
+
+      async create(): Promise<void> {}
+      async destroy(): Promise<void> {}
+    }
+
+    const testPlugin = Plugin.create('testPlugin', [new Items()]);
+    const plan = await testPlugin.plan({ core: { type: 'items' }, state: { items: ['java@21'] }, desired: { items: [] }, isStateful: true });
+    expect(plan.operation).toBe(ResourceOperation.MODIFY);
+
+    await testPlugin.apply({ planId: plan.planId });
+    expect(items).toEqual([]);
+  })
+
   it('Allows the usage of pty in refresh (plan)', async () => {
     const resource = spy(new class extends TestResource {
       async refresh(): Promise<Partial<TestConfig> | null> {
