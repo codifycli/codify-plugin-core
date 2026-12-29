@@ -246,6 +246,36 @@ Resources are configured via `ResourceSettings<T>` returned by `getSettings()`:
 - **Stateful plans filter array elements and object keys by state + desired**: elements in the state but not in desired
   are removed, elements in neither (other installed packages) are left alone
 
+### Windows (the host plugin)
+
+On Windows the plugin runs natively for resources whose `operatingSystems` include `OS.Windows` (Linux resources run
+inside WSL through the Linux code path, unchanged). Design: codifycli/codify `docs/windows-support.md`, section 3.
+Pure helpers are in `src/utils/windows.ts` and `src/utils/winget.ts`, unit tested on every OS.
+
+- **Commands run in Windows PowerShell 5.1** (`powershell.exe`, never `pwsh`), with `-NoProfile -NonInteractive
+  -ExecutionPolicy Bypass -EncodedCommand` (`powerShellArgs`; encoded because 5.1 strips double quotes from
+  `-Command`). `buildPowerShellScript` passes a native program's exit code on (`$LASTEXITCODE`); a failed cmdlet or a
+  throw is 1. Commands passed to `$.spawn` are PowerShell.
+- `SequentialPty`: a ConPTY (node-pty) per command. No startup marker (no profile is loaded). Stopping writes Ctrl+C,
+  then kills the process tree with `taskkill /T /F` (`stopWindowsPtyCommand`).
+- `BackgroundPty`: no shared shell and no mkfifo: each command is its own PowerShell process with pipes, up to 8 at a
+  time (`ConcurrencyLimit`), with the environment reloaded like the Unix one sources the rc files.
+- `interactive: true` (and every refresh command) reloads the environment from the registry first
+  (`RELOAD_ENVIRONMENT`: machine then user variables, `Path` merged with the process's), so a tool installed by an
+  earlier step is found.
+- `requiresRoot` / `stdin` commands still go to the CLI (`COMMAND_REQUEST`), which runs them elevated.
+- `Utils.installViaPkgMgr` / `uninstallViaPkgMgr` use winget (`PackageManager.WINGET`, ids like `Git.Git`, options
+  `{ winget: { packageName, flags } }`). winget's "already installed" / "no applicable upgrade" exit codes are success,
+  "restart required to finish" is success plus a reboot request (`WingetExitCode`, `wingetInstallOutcome`).
+- `FileUtils.addToShellRc` / `addAllToShellRc` / `removeLineFromShellRc` use the `$PROFILE.CurrentUserAllHosts` of
+  every installed PowerShell (5.1, and 7 when `pwsh` is on the Path), asked from PowerShell. `addPathToShellRc` /
+  `removePathFromShellRc` edit the user's `Path` in `HKCU\Environment` (REG_EXPAND_SZ kept) and broadcast
+  WM_SETTINGCHANGE. `Utils.getShell()` is `Shell.POWERSHELL`.
+- **Reboots**: `requestReboot(reason)` sends `reboot_request { resourceType, reason }` (no reply). The resource's apply
+  is then not validated. Defined here until `@codifycli/schemas` 2.7 (`MessageCmd.REBOOT_REQUEST`) is published.
+- The initialize response's definitions carry `requiresByOs` (every OS, from `requiresByOs()`), so the CLI on Windows
+  can add required resources for WSL. Also typed locally until schemas 2.7.
+
 ## Implementation Notes
 
 ### Testing
@@ -283,7 +313,8 @@ Utility functions in `src/utils/functions.ts`:
 GitHub Actions workflow (`.github/workflows/unit-test-ci.yaml`):
 
 - Runs on push to any branch
-- Tests on: `ubuntu-latest`, `macos-latest`
+- Tests on: `ubuntu-latest`, `macos-latest`, `windows-latest`. Tests of the Unix shells are skipped on Windows
+  (`describe.skipIf(process.platform === 'win32')`); Windows-only tests use `describe.runIf` / `it.runIf`
 - Node.js version: 22.x
 - Commands: `npm ci` → `npm run test`
 

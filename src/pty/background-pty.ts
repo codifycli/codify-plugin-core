@@ -1,4 +1,4 @@
-import pty from 'node-pty';
+import pty, { IPty as IPtyProcess } from 'node-pty';
 import { nanoid } from 'nanoid';
 import * as cp from 'node:child_process';
 import { EventEmitter } from 'node:events';
@@ -7,9 +7,10 @@ import stripAnsi from 'strip-ansi';
 
 import { debugLog } from '../utils/debug.js';
 import { Shell, Utils } from '../utils/index.js';
+import { POWERSHELL, buildPowerShellScript, decodeClixml, isWindows, powerShellArgs } from '../utils/windows.js';
 import { RunningCommands } from './running-commands.js';
 import { IPty, SpawnError, SpawnOptions, SpawnResult } from './index.js';
-import { PromiseQueue } from './promise-queue.js';
+import { ConcurrencyLimit, PromiseQueue } from './promise-queue.js';
 
 EventEmitter.defaultMaxListeners = 1000;
 
@@ -26,19 +27,33 @@ export class BackgroundPty implements IPty {
   // ~/.zshrc/~/.zprofile are picked up. On terminal/CI launches, avoid -l:
   // it sources ~/.profile/~/.bash_profile instead of ~/.bashrc on Linux,
   // hiding PATH exports written by FileUtils.addToShellRc().
-  private basePty = pty.spawn(this.getDefaultShell(), Utils.needsLoginShell() ? ['-l', '-i'] : ['-i'], {
-    // TERM_PROGRAM lets rc files skip what they shouldn't do for Codify (like the commands of the SequentialPty).
-    // What they print on startup never reaches a command's output: commands write to their own FIFO.
-    env: { ...process.env, ...this.historyIgnore, TERM_PROGRAM: 'codify' },
-    cols: 10_000, // Set to a really large value to prevent wrapping
-    name: nanoid(6),
-    handleFlowControl: true
-  });
+  private readonly basePty: IPtyProcess | undefined;
 
   private promiseQueue = new PromiseQueue();
   private readonly initializing: Promise<void>;
 
+  // Windows: no shared shell. Each command is its own PowerShell process (see spawnWindows)
+  private readonly windowsSlots = new ConcurrencyLimit(8);
+
   constructor() {
+    if (isWindows()) {
+      this.initializing = Promise.resolve();
+      return;
+    }
+
+    // Add -l (login shell) only for GUI launches (e.g. the Codify desktop app),
+    // detected via the absence of process.env.SHELL, so rc files sourced via
+    // ~/.zshrc/~/.zprofile are picked up. On terminal/CI launches, avoid -l:
+    // it sources ~/.profile/~/.bash_profile instead of ~/.bashrc on Linux,
+    // hiding PATH exports written by FileUtils.addToShellRc().
+    this.basePty = pty.spawn(this.getDefaultShell(), Utils.needsLoginShell() ? ['-l', '-i'] : ['-i'], {
+      // TERM_PROGRAM lets rc files skip what they shouldn't do for Codify (like the commands of the SequentialPty).
+      // What they print on startup never reaches a command's output: commands write to their own FIFO.
+      env: { ...process.env, ...this.historyIgnore, TERM_PROGRAM: 'codify' },
+      cols: 10_000, // Set to a really large value to prevent wrapping
+      name: nanoid(6),
+      handleFlowControl: true
+    });
     this.initializing = this.initialize();
   }
 
@@ -53,7 +68,12 @@ export class BackgroundPty implements IPty {
   }
 
   async spawnSafe(cmd: string | string[], options?: SpawnOptions): Promise<SpawnResult> {
+    if (isWindows()) {
+      return this.spawnWindows(Array.isArray(cmd) ? cmd.join(' ') : cmd, options);
+    }
+
     cmd = Array.isArray(cmd) ? cmd.join('\\\n') : cmd;
+    const basePty = this.basePty!;
 
     // cid is command id
     const cid = nanoid(10);
@@ -110,7 +130,7 @@ export class BackgroundPty implements IPty {
         const command = ` ((${cdCommand}${cmd}; echo %%%$?%%%done%%%\\") > "/tmp/${cid}" 2>&1 &); echo %%%done%%%${cid}\\";`
 
         let output = '';
-        const listener = this.basePty.onData((data: any) => {
+        const listener = basePty.onData((data: any) => {
           output += data;
 
           if (output.includes(`%%%done%%%${cid}"`)) {
@@ -121,7 +141,7 @@ export class BackgroundPty implements IPty {
 
         // Runs in the background without a stdin, so it can't be typed into or stopped on its own
         commandId = RunningCommands.started(cmd, { cwd: options?.cwd });
-        this.basePty.write(`${command}\r`);
+        basePty.write(`${command}\r`);
 
       }));
     }).finally(async () => {
@@ -129,7 +149,57 @@ export class BackgroundPty implements IPty {
     })
   }
 
+  /**
+   * Windows has no mkfifo: each command runs as its own Windows PowerShell 5.1 process with pipes, in parallel (up to 8
+   * at a time). Like the shell of the Unix BackgroundPty, which loads the rc files, the environment is reloaded from
+   * the registry first, so tools installed earlier are found. No stdin: interactive commands don't work.
+   */
+  private async spawnWindows(cmd: string, options?: SpawnOptions): Promise<SpawnResult> {
+    return this.windowsSlots.run(() => new Promise<SpawnResult>((resolve) => {
+      const commandId = RunningCommands.started(cmd, { cwd: options?.cwd });
+      let output = '';
+
+      const child = cp.spawn(POWERSHELL, powerShellArgs(buildPowerShellScript(cmd, { reloadEnvironment: true })), {
+        cwd: options?.cwd,
+        env: { ...process.env, ...options?.env, TERM_PROGRAM: 'codify' } as NodeJS.ProcessEnv,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
+      });
+
+      const onData = (data: Buffer) => {
+        const text = data.toString('utf8');
+        output += text;
+        // All command output goes to stdout. The CLI decides what to show (verbose mode)
+        process.stdout.write(text);
+      };
+
+      child.stdout.on('data', onData);
+      child.stderr.on('data', onData);
+
+      const finish = (exitCode: number) => {
+        RunningCommands.finished(commandId, exitCode);
+        let data = stripAnsi(decodeClixml(output)).replaceAll('\r\n', '\n');
+        if (data.endsWith('\n')) {
+          data = data.slice(0, -1);
+        }
+
+        resolve({ status: exitCode === 0 ? 'success' : 'error', exitCode, data });
+      };
+
+      child.on('error', (error) => {
+        output += error.message;
+        finish(1);
+      });
+      child.on('close', (code) => finish(code ?? 1));
+    }));
+  }
+
   async kill(): Promise<{ exitCode: number, signal?: number | undefined }> {
+    const { basePty } = this;
+    if (!basePty) {
+      return { exitCode: 0, signal: 0 };
+    }
+
     // Let the setup commands finish writing first. Killing the shell while they are still queued makes node-pty print
     // "Unhandled pty write error: EBADF" (ex: a refresh that only reads files finishes before the shell is set up).
     // Bounded in case the shell never answers.
@@ -139,29 +209,30 @@ export class BackgroundPty implements IPty {
     ]);
 
     return new Promise((resolve) => {
-      this.basePty.onExit((status) => {
+      basePty.onExit((status) => {
         resolve(status);
       })
 
-      this.basePty.kill('SIGKILL')
+      basePty.kill('SIGKILL')
     })
   }
 
   private async initialize() {
     // this.basePty.onData((data: string) => process.stdout.write(data));
 
+    const basePty = this.basePty!;
     await this.promiseQueue.run(async () => {
       let outputBuffer = '';
 
       return new Promise(resolve => {
-        this.basePty.write(' unset PS1;\n');
-        this.basePty.write(' unset PS0;\n')
+        basePty.write(' unset PS1;\n');
+        basePty.write(' unset PS0;\n')
         // zsh autocorrect prompts (e.g. "zsh: correct 'config' to '.config' [nyae]?") will hang
         // the pty waiting for interactive input. Can't be disabled via env var; must unset the options explicitly.
-        this.basePty.write(' unsetopt CORRECT CORRECT_ALL 2>/dev/null; true;\n')
-        this.basePty.write(' echo setup complete\\"\n')
+        basePty.write(' unsetopt CORRECT CORRECT_ALL 2>/dev/null; true;\n')
+        basePty.write(' echo setup complete\\"\n')
 
-        const listener = this.basePty.onData((data: string) => {
+        const listener = basePty.onData((data: string) => {
           outputBuffer += data;
           if (outputBuffer.includes('setup complete"')) {
             listener.dispose();

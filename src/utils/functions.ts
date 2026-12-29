@@ -2,6 +2,8 @@ import { ResourceConfig, StringIndexedObject } from '@codifycli/schemas';
 import os from 'node:os';
 import path from 'node:path';
 
+import { isWindows } from './windows.js';
+
 export function splitUserConfig<T extends StringIndexedObject>(
   config: ResourceConfig & T
 ): { parameters: T; coreParameters: ResourceConfig } {
@@ -29,7 +31,13 @@ export function setsEqual(set1: Set<unknown>, set2: Set<unknown>): boolean {
 const homeDirectory = os.homedir();
 
 export function untildify(pathWithTilde: string) {
-  return homeDirectory ? pathWithTilde.replace(/^~(?=$|\/|\\)/, homeDirectory) : pathWithTilde;
+  if (!homeDirectory) {
+    return pathWithTilde;
+  }
+
+  const expanded = pathWithTilde.replace(/^~(?=$|\/|\\)/, homeDirectory);
+  // Windows: `~/.ssh` gives one kind of separator (C:\Users\me\.ssh), not C:\Users\me/.ssh
+  return isWindows() && expanded !== pathWithTilde ? path.win32.normalize(expanded) : expanded;
 }
 
 export function tildify(pathWithTilde: string) {
@@ -41,6 +49,11 @@ export function resolvePathWithVariables(pathWithVariables: string) {
 }
 
 export function addVariablesToPath(pathWithoutVariables: string) {
+  // Windows: its variables hold drive roots (C:\) and paths without a drive (HOMEPATH), which match inside any path
+  if (isWindows()) {
+    return pathWithoutVariables;
+  }
+
   let result = pathWithoutVariables;
   for (const [key, value] of Object.entries(process.env)) {
     if (!value || !path.isAbsolute(value) || value === '/' || value === homeDirectory || key === 'HOME' || key === 'PATH' || key === 'SHELL' || key === 'PWD') {

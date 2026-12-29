@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { BackgroundPty } from './background-pty.js';
 
-describe('BackgroundPty tests', () => {
+// Unix shells (zsh, bash, ls...): the Windows PowerShell pty has its own tests (windows-pty.test.ts)
+describe.skipIf(process.platform === 'win32')('BackgroundPty tests', () => {
   it('Can launch a simple command', async () => {
     const pty = new BackgroundPty();
 

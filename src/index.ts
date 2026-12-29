@@ -4,6 +4,7 @@ import { Plugin } from './plugin/plugin.js';
 
 export * from './common/apply-notes.js'
 export * from './errors.js'
+export { REBOOT_REQUEST_MESSAGE_CMD, RebootRequestData, requestReboot } from './messages/reboot-request.js'
 export * from './messages/sender.js'
 export { OUTPUT_MESSAGE_CMD } from './messages/stdout-over-ipc.js'
 export * from './plan/change-set.js'
@@ -35,6 +36,8 @@ export * from './utils/versions.js'
 export * from './utils/release-cache.js'
 export * from 'zod/v4';
 export * from './utils/shell-escape.js'
+export * from './utils/windows.js'
+export * from './utils/winget.js'
 
 export async function runPlugin(plugin: Plugin) {
   // Command output goes to the CLI in order with the other messages

@@ -68,7 +68,8 @@ describe('RunningCommands', () => {
     expect(stop).toHaveBeenCalledOnce();
   });
 
-  it('Lets the user answer a prompt of a SequentialPty command', async () => {
+  // A Unix shell's `read`
+  it.skipIf(process.platform === 'win32')('Lets the user answer a prompt of a SequentialPty command', async () => {
     const pty = new SequentialPty();
     const result = pty.spawnSafe('printf "Continue? "; read answer; echo "answer=$answer"');
 

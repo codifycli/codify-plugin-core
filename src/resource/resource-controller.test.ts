@@ -854,7 +854,8 @@ describe('Resource tests', () => {
     ;
   })
 
-  it('Can import and return all of the imported parameters', async () => {
+  // Unix paths written with variables ($PYENV_ROOT/bin): addVariablesToPath does nothing on Windows
+  it.skipIf(process.platform === 'win32')('Can import and return all of the imported parameters', async () => {
     const resource = new class extends TestResource {
       getSettings(): ResourceSettings<any> {
         return {
@@ -955,7 +956,7 @@ describe('Resource tests', () => {
     process.env = oldProcessEnv;
   })
 
-  it('Can import and return all of the imported parameters (zod schema)', async () => {
+  it.skipIf(process.platform === 'win32')('Can import and return all of the imported parameters (zod schema)', async () => {
     const schema = z.object({
       path: z
         .string()

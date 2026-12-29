@@ -3,7 +3,8 @@ import { SequentialPty } from './seqeuntial-pty.js';
 import { VerbosityLevel } from '../utils/verbosity-level.js';
 import { IpcMessageV2, MessageCmd, MessageStatus, SpawnStatus } from '@codifycli/schemas';
 
-describe('SequentialPty tests', () => {
+// Unix shells (zsh, bash, ls...): the Windows PowerShell pty has its own tests (windows-pty.test.ts)
+describe.skipIf(process.platform === 'win32')('SequentialPty tests', () => {
   it('Can launch a simple command', async () => {
     const pty = new SequentialPty();
 

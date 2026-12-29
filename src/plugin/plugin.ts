@@ -27,6 +27,7 @@ import { ApplyValidationError } from '../common/errors.js';
 import { Plan } from '../plan/plan.js';
 import { BackgroundPty } from '../pty/background-pty.js';
 import { getPty } from '../pty/index.js';
+import { RebootRequests } from '../messages/reboot-request.js';
 import { SequentialPty } from '../pty/seqeuntial-pty.js';
 import { Resource } from '../resource/resource.js';
 import { ResourceController } from '../resource/resource-controller.js';
@@ -317,9 +318,19 @@ export class Plugin {
       throw new Error('Malformed plan with resource that cannot be found');
     }
 
-    await ptyLocalStorage.run(new SequentialPty(), async () => {
-      await resource.apply(plan);
-    });
+    RebootRequests.startApply(resource.typeId);
+    try {
+      await ptyLocalStorage.run(new SequentialPty(), async () => {
+        await resource.apply(plan);
+      });
+    } finally {
+      RebootRequests.finishApply();
+    }
+
+    // The resource asked for a restart: what it changed only shows after it, so it can't be validated now
+    if (RebootRequests.wasRequested()) {
+      return;
+    }
 
     // Validate using desired/desired. If the apply was successful, no changes should be reported back.
     // Default back desired back to current if it is not defined (for destroys only).

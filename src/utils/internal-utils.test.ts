@@ -43,7 +43,8 @@ describe('Utils tests', () => {
     expect(result2).to.eq('/var' + home + '/my/path');
   })
 
-  it('Can add variables to a path (ignores home)', () => {
+  // addVariablesToPath does nothing on Windows
+  it.skipIf(process.platform === 'win32')('Can add variables to a path (ignores home)', () => {
     const testPath1 = os.homedir() + '/my/path';
     const result1 = addVariablesToPath(testPath1);
 

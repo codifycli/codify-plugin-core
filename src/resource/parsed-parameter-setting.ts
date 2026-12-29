@@ -111,6 +111,12 @@ function pathsEqual(a: unknown, b: unknown): boolean {
     transformedB = path.resolve(transformedB)
   }
 
+  // Windows: / and \ are the same separator
+  if (process.platform === 'win32') {
+    transformedA = path.win32.normalize(transformedA);
+    transformedB = path.win32.normalize(transformedB);
+  }
+
   // macOS has case-insensitive filesystem by default, Linux is case-sensitive
   const isCaseSensitive = process.platform === 'linux';
   if (!isCaseSensitive) {

@@ -7,7 +7,8 @@ import { OS, ResourceOperation } from '@codifycli/schemas';
 import { ResourceSettings } from '../resource/resource-settings.js';
 import { SequentialPty } from './seqeuntial-pty.js';
 
-describe('General tests for PTYs', () => {
+// Unix shells (zsh, bash, ls...): the Windows PowerShell pty has its own tests (windows-pty.test.ts)
+describe.skipIf(process.platform === 'win32')('General tests for PTYs', () => {
   it('Can get pty within refresh', async () => {
     const testResource = new class extends TestResource {
       async refresh(): Promise<Partial<TestConfig> | null> {

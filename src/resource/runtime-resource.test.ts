@@ -129,7 +129,8 @@ async function resolve(parameters: Record<string, unknown>, options: { declared?
   });
 }
 
-describe('RuntimeResource', () => {
+// The test providers only support macOS and Linux
+describe.skipIf(process.platform === 'win32')('RuntimeResource', () => {
   beforeEach(() => {
     installed = {};
     onPath = null;
@@ -411,7 +412,7 @@ class Jdk extends RuntimeResource<JdkConfig> {
   }
 }
 
-describe('RuntimeResource with provider wording and a variant', () => {
+describe.skipIf(process.platform === 'win32')('RuntimeResource with provider wording and a variant', () => {
   const jdk = () => Plugin.create('test', [new Jdk(), new Manager('mise-tool', 'versions'), new Manager('nvm', 'nodeVersions')]);
   const resolveJdk = (parameters: Record<string, unknown>, options: { declared?: any[], intent?: 'apply' | 'destroy' } = {}) =>
     jdk().resolve({ resource: { core: { type: 'jdk' }, parameters }, intent: options.intent ?? 'apply', declared: options.declared ?? [] });
