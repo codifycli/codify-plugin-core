@@ -1080,4 +1080,35 @@ describe('Resource tests', () => {
 
     process.env = oldProcessEnv;
   })
+
+  it('Leaves out parameters that are not set when importing', async () => {
+    class UnsetParameter extends StatefulParameter<{ name?: string; keyFile?: string; email?: string }, string> {
+      constructor(private readonly value: string | null, private readonly type: 'directory' | 'file' | 'string') { super(); }
+      getSettings(): ParameterSetting { return { type: this.type }; }
+      async refresh(): Promise<string | null> { return this.value; }
+      async add(): Promise<void> {}
+      async modify(): Promise<void> {}
+      async remove(): Promise<void> {}
+    }
+
+    const resource = new class extends TestResource {
+      getSettings(): ResourceSettings<any> {
+        return {
+          id: 'git',
+          operatingSystems: [OS.Darwin, OS.Linux, OS.Windows],
+          parameterSettings: {
+            name: { stateful: new UnsetParameter('Me', 'string') },
+            email: { stateful: new UnsetParameter(null, 'string') },
+            keyFile: { stateful: new UnsetParameter(null, 'directory') },
+            otherFile: { stateful: new UnsetParameter(null, 'file') },
+          },
+        };
+      }
+
+      async refresh(): Promise<any> { return {}; }
+    }();
+
+    const result = await new ResourceController(resource).import({ type: 'git' }, {});
+    expect(result).toEqual([{ core: { type: 'git' }, parameters: { name: 'Me' } }]);
+  });
 });

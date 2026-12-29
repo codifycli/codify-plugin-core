@@ -221,6 +221,7 @@ Resources are configured via `ResourceSettings<T>` returned by `getSettings()`:
   (asked first; defaults to the identifying parameters, else the schema's `required`; must be set when the schema has a
   conditional `required`), `keys` (the parameters passed, default all), `defaultValues` (passed instead of null) and
   `map` (import only, for inputs the other two can't express)
+- **Import results** become the user's config: parameters whose refresh returned null (not set on the system) are left out
 - `import`: `disabled` (can't be imported, ex: action) and `supersededBy` (skipped by import all in favor of another
   resource, ex: alias by aliases)
 - `destroy`: `mode` (`resource` default; `itemsOnly`: destroying removes the `destroyItems` parameters' items instead,
