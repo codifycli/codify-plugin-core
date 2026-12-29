@@ -116,6 +116,12 @@ export abstract class RuntimeResource<T extends RuntimeConfig> extends VirtualRe
     return !isRolling(version) && versionMatches(version, installed.version);
   }
 
+  /** The runtime and the version in messages (ex: Node.js 22), only the runtime for any version (current) */
+  protected named(config: Partial<T>): string {
+    const wanted = this.describeWanted(config).trim();
+    return wanted === '' || wanted === 'current' ? this.displayName() : `${this.displayName()} ${wanted}`;
+  }
+
   /** The config in messages (ex: 21 (temurin)). Defaults to the version */
   protected describeWanted(config: Partial<T>): string {
     return config.version ?? 'current';
@@ -160,7 +166,6 @@ export abstract class RuntimeResource<T extends RuntimeConfig> extends VirtualRe
   ): Promise<Resolution> {
     const name = this.displayName();
     const version = config.version ?? 'current';
-    const wanted = this.describeWanted(config);
 
     if (onPath && this.fits(config, onPath)) {
       return { satisfied: [{ item: this.getSettings().id, by: describeInstalled(onPath) }] };
@@ -198,7 +203,7 @@ export abstract class RuntimeResource<T extends RuntimeConfig> extends VirtualRe
             type: provider.type,
             name: declared.core.name,
             parameters: { ...provider.parameters },
-            reason: `${wanted} is in your ${provider.type} config`,
+            reason: `${this.describeWanted(config)} is in your ${provider.type} config`,
           }],
         };
       }
@@ -211,7 +216,7 @@ export abstract class RuntimeResource<T extends RuntimeConfig> extends VirtualRe
       const notes: string[] = [];
       const declaredDefault = provider.default ? declared.parameters[provider.default] : undefined;
       if (typeof declaredDefault === 'string' && !declaredCovers([declaredDefault], version)) {
-        notes.push(`${name} ${wanted} is added to your ${provider.type} config, which keeps ${declaredDefault} as the default.`);
+        notes.push(`${this.named(config)} is added to your ${provider.type} config, which keeps ${declaredDefault} as the default.`);
       }
 
       return {
@@ -230,9 +235,9 @@ export abstract class RuntimeResource<T extends RuntimeConfig> extends VirtualRe
     const hasIt = plans.find(({ plan }) => plan?.operation === ResourceOperation.NOOP);
     if (hasIt) {
       const notes = onPath
-        ? [`${name} ${wanted} is installed with ${hasIt.provider.type}, but ${this.getSettings().id} on PATH is ${describeInstalled(onPath)}.`]
+        ? [`${this.named(config)} is installed with ${hasIt.provider.type}, but ${this.getSettings().id} on PATH is ${describeInstalled(onPath)}.`]
         : [];
-      return { satisfied: [{ item: this.getSettings().id, by: `${wanted} (${hasIt.provider.type})` }], notes };
+      return { satisfied: [{ item: this.getSettings().id, by: `${this.describeWanted(config)} (${hasIt.provider.type})` }], notes };
     }
 
     const installed = plans.find(({ plan, provider }) => !provider.onlyWhenDeclared
@@ -257,7 +262,7 @@ export abstract class RuntimeResource<T extends RuntimeConfig> extends VirtualRe
       resources: [{
         type: fallback.type,
         parameters: this.providerConfig(fallback, config, false),
-        reason: `${name} ${wanted} isn't installed. ${fallback.type} is the default`,
+        reason: `${this.named(config)} isn't installed. ${fallback.type} is the default`,
       }],
     };
   }
@@ -275,7 +280,6 @@ export abstract class RuntimeResource<T extends RuntimeConfig> extends VirtualRe
     onPath: InstalledRuntime | null,
   ): Promise<Resolution> {
     const version = config.version ?? 'current';
-    const wanted = this.describeWanted(config);
     // Installing isn't needed to remove: only whether its installs can be what the config wants
     const candidates = providers.filter((p) => p.matches?.(config) ?? true);
     // latest / lts: the release they point to now. An install from before a newer release came out is the newest one
@@ -305,7 +309,7 @@ export abstract class RuntimeResource<T extends RuntimeConfig> extends VirtualRe
         satisfied: [],
         notes: onPath
           ? [`${name} ${describeInstalled(onPath)} wasn't installed with ${managers} and is left alone.`]
-          : [`No ${name} ${wanted} installed with ${managers} was found.`],
+          : [`No ${this.named(config)} installed with ${managers} was found.`],
         unmanaged,
       };
     }

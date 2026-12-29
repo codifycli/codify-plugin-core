@@ -316,6 +316,11 @@ describe.skipIf(process.platform === 'win32')('RuntimeResource', () => {
     }
   });
 
+  it('names the runtime without "current" when any version will do', async () => {
+    expect((await resolve({})).resources[0].reason).toBe('node isn\'t installed. nvm is the default');
+    expect((await resolve({ version: '22' })).resources[0].reason).toBe('node 22 isn\'t installed. nvm is the default');
+  });
+
   it('removes the release lts and latest point to, else the newest installed version', async () => {
     installed = { nvm: ['24.12.0', '26.15.1'] };
     const destroy = (parameters: Record<string, unknown>) =>
